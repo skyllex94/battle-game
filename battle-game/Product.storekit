@@ -19,10 +19,74 @@
       "familyShareable" : false,
       "internalID" : "D47BAC62",
       "localizations" : [
-
+        {
+          "description" : "Receive 500 Diamonds to use for upgrades",
+          "displayName" : "Get 500 Diamonds",
+          "locale" : "en_US"
+        }
       ],
       "productID" : "emra.500.diamonds",
       "referenceName" : "500 Diamonds",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "1.99",
+      "familyShareable" : false,
+      "internalID" : "2C1E6FF6",
+      "localizations" : [
+        {
+          "description" : "Receive 1200 Diamonds to use for upgrades",
+          "displayName" : "Get 1200 Diamonds",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "emra.1200.diamonds",
+      "referenceName" : "1200 Diamonds",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "4.99",
+      "familyShareable" : false,
+      "internalID" : "75DFA6FC",
+      "localizations" : [
+        {
+          "description" : "Receive 3200 Diamonds to use for upgrades",
+          "displayName" : "Get 3200 Diamonds",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "emra.3200.diamonds",
+      "referenceName" : "3200 Diamonds",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "9.99",
+      "familyShareable" : false,
+      "internalID" : "71C22E50",
+      "localizations" : [
+        {
+          "description" : "Receive 6500 Diamonds to use for upgrades",
+          "displayName" : "Get 6500 Diamonds",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "emra.6500.diamonds",
+      "referenceName" : "6500 Diamonds",
+      "type" : "Consumable"
+    },
+    {
+      "displayPrice" : "19.99",
+      "familyShareable" : false,
+      "internalID" : "09CAB0E0",
+      "localizations" : [
+        {
+          "description" : "Receive 15000 Diamonds to use for upgrades",
+          "displayName" : "Get 15000 Diamonds",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "emra.15000.diamonds",
+      "referenceName" : "15000 Diamonds",
       "type" : "Consumable"
     }
   ],

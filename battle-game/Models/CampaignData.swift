@@ -238,65 +238,71 @@ struct HeroDef: Identifiable {
     /// Flat damage added to every shot fired (0 scout … 14 warlord).
     let baseDamage: Int
     let blurb: String
-    /// Campaign level that unlocks this hero (0 = available from the start).
-    /// Only Vanguard starts unlocked; the rest are milestone grants that the
-    /// future UnlockStore will claim (diamonds buyout plugs in here later).
+    /// Campaign level that unlocks this hero free (0 = available from the
+    /// start). Only Vanguard/Bulwark/Ranger have milestone levels; the
+    /// rest are premium-only (99) and must be bought with diamonds.
+    /// Free path is untouched: reaching the level still grants the hero
+    /// via the battle claim modal whether or not it was bought early.
     let unlockLevel: Int
+    /// Diamond buyout price (0 = never for sale — the Scout is free).
+    /// Pay-to-win ladder: milestone heroes are priced as grind-skips,
+    /// premium-only heroes scale with raw stats (HP/speed/damage).
+    let diamondCost: Int
 }
 
 struct HeroRoster {
-    /// Hero Roster. Scout + Vanguard (Level 8 milestone) + Bulwark
-    /// (Level 15 milestone) + Ranger (Level 21 milestone). Everything
-    /// else stays locked (99).
+    /// Hero Roster. Scout is free; Vanguard (Level 8), Bulwark
+    /// (Level 15) and Ranger (Level 21) are free at their milestones or
+    /// sold early as grind-skips; everything else is premium-only (99).
     static let heroes: [HeroDef] = [
         HeroDef(id: "scout", displayName: "Scout", iconArtName: "Hero_icon1",
                 maxHealth: 100, speed: 10, baseDamage: 0,
                 blurb: "Fast feet, light frame. Your Unity starting build.",
-                unlockLevel: 0),
+                unlockLevel: 0, diamondCost: 0),
         HeroDef(id: "vanguard", displayName: "Vanguard", iconArtName: "Hero_Icon2",
                 maxHealth: 160, speed: 13, baseDamage: 6,
                 blurb: "Balanced fighter for the first push.",
-                unlockLevel: 8),
+                unlockLevel: 8, diamondCost: 200),
         HeroDef(id: "bulwark", displayName: "Bulwark", iconArtName: "Hero_Icon3",
                 maxHealth: 220, speed: 11, baseDamage: 12,
                 blurb: "Slow tank. Holds the lane under tower fire.",
-                unlockLevel: 15),
+                unlockLevel: 15, diamondCost: 500),
         HeroDef(id: "ranger", displayName: "Ranger", iconArtName: "Hero_icon4",
                 maxHealth: 290, speed: 20, baseDamage: 8,
                 blurb: "Gun-ready skirmisher.",
-                unlockLevel: 21),
+                unlockLevel: 21, diamondCost: 800),
         HeroDef(id: "saboteur", displayName: "Saboteur", iconArtName: "Hero_icon5",
                 maxHealth: 380, speed: 17, baseDamage: 10,
                 blurb: "Tower-killer. Bonus vs structures (stage 2).",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 1000),
         HeroDef(id: "warlord", displayName: "Warlord", iconArtName: "Hero_Icon6",
                 maxHealth: 580, speed: 14, baseDamage: 14,
                 blurb: "Late-campaign bruiser. Locked feel for now, playable in MVP.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 1700),
         HeroDef(id: "titan", displayName: "Titan", iconArtName: "Hero_icon1",
                 maxHealth: 700, speed: 11, baseDamage: 16,
                 blurb: "Walking siege wall. Slow, unstoppable, volcanic.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 2400),
         HeroDef(id: "wraith", displayName: "Wraith", iconArtName: "Hero_icon4",
                 maxHealth: 280, speed: 20, baseDamage: 12,
                 blurb: "Ghost infiltrator. There, then gone, then behind you.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 1200),
         HeroDef(id: "paladin", displayName: "Paladin", iconArtName: "Hero_Icon2",
                 maxHealth: 520, speed: 12, baseDamage: 14,
                 blurb: "Oathbound guard. Holds the line so others push it.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 1900),
         HeroDef(id: "juggernaut", displayName: "Juggernaut", iconArtName: "Hero_Icon3",
                 maxHealth: 620, speed: 10, baseDamage: 18,
                 blurb: "Demolitions bulk. Brings its own door-knocker.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 2600),
         HeroDef(id: "spectre", displayName: "Spectre", iconArtName: "Hero_icon5",
                 maxHealth: 340, speed: 19, baseDamage: 13,
                 blurb: "RIG-suited engineer. Cuts through anything.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 1500),
         HeroDef(id: "inferno", displayName: "Inferno", iconArtName: "Hero_Icon6",
                 maxHealth: 420, speed: 15, baseDamage: 15,
                 blurb: "Pyro veteran. Everything flammable has been warned.",
-                unlockLevel: 99),
+                unlockLevel: 99, diamondCost: 2100),
     ]
 
     private static let selectedKey = "campaign.selectedHero"

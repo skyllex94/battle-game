@@ -317,22 +317,28 @@ enum HeroWeapon: Int, CaseIterable {
 
     /// Diamond buyout price (0 = never for sale — the Blaster is free).
     /// Any gun can be bought early instead of waiting for its milestone.
+    /// Pay-to-win ladder: the Scatter is an impulse hook (~3 levels of
+    /// clear rewards), mid guns cost about a week's grind each, and the
+    /// top three are whale territory — the full 13-gun set costs ~4x a
+    /// full F2P campaign's lifetime diamonds, so late power is paid for.
+    /// Prices track the DPS jumps: Sunder/Hornet step up, Tempest/Mauler
+    /// break out, Requiem/Oblivion sit on top.
     var diamondCost: Int {
         switch self {
         case .blaster: return 0
-        case .scatter: return 60
-        case .repeater: return 90
-        case .cannon: return 140
-        case .piercer: return 180
-        case .shredder: return 240
-        case .sunder: return 320
-        case .hornet: return 400
-        case .lancer: return 500
-        case .tempest: return 620
-        case .mauler: return 750
-        case .nova: return 900
-        case .requiem: return 1100
-        case .oblivion: return 1500
+        case .scatter: return 50
+        case .repeater: return 100
+        case .cannon: return 150
+        case .piercer: return 250
+        case .shredder: return 350
+        case .sunder: return 450
+        case .hornet: return 500
+        case .lancer: return 800
+        case .tempest: return 1000
+        case .mauler: return 1300
+        case .nova: return 1700
+        case .requiem: return 2200
+        case .oblivion: return 3000
         }
     }
 

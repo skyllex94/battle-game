@@ -6,6 +6,10 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		E8C4EAC030C205D8007E5785 /* Product.storekit in Resources */ = {isa = PBXBuildFile; fileRef = E8C4EABF30C205D8007E5785 /* Product.storekit */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		E8B78C2A3056C50F009E8A72 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -28,6 +32,7 @@
 		E8B78C293056C50F009E8A72 /* battle-gameTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "battle-gameTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E8B78C333056C50F009E8A72 /* battle-gameUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "battle-gameUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E8B78CDF3056DF0C009E8A72 /* battle-game.xcodeproj */ = {isa = PBXFileReference; lastKnownFileType = "wrapper.pb-project"; path = "battle-game.xcodeproj"; sourceTree = "<group>"; };
+		E8C4EABF30C205D8007E5785 /* Product.storekit */ = {isa = PBXFileReference; lastKnownFileType = text; name = Product.storekit; path = "battle-game/Product.storekit"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -73,13 +78,23 @@
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
+		E89F2D7130B9BE7A005E79D6 /* Recovered References */ = {
+			isa = PBXGroup;
+			children = (
+				E8B78CDF3056DF0C009E8A72 /* battle-game.xcodeproj */,
+			);
+			name = "Recovered References";
+			sourceTree = "<group>";
+		};
 		E8B78C133056C50D009E8A72 = {
 			isa = PBXGroup;
 			children = (
+				E8C4EABF30C205D8007E5785 /* Product.storekit */,
 				E8B78C1E3056C50D009E8A72 /* battle-game */,
 				E8B78C2C3056C50F009E8A72 /* battle-gameTests */,
 				E8B78C363056C50F009E8A72 /* battle-gameUITests */,
 				E8B78C1D3056C50D009E8A72 /* Products */,
+				E89F2D7130B9BE7A005E79D6 /* Recovered References */,
 			);
 			sourceTree = "<group>";
 		};
@@ -226,6 +241,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				E8C4EAC030C205D8007E5785 /* Product.storekit in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -410,6 +426,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Battle of Emra";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.action-games";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -423,7 +440,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.zionstudios.battle-game";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;
@@ -453,6 +470,7 @@
 				ENABLE_USER_SELECTED_FILES = readonly;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Battle of Emra";
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.action-games";
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]" = YES;
 				"INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents[sdk=iphoneos*]" = YES;
@@ -466,7 +484,7 @@
 				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
 				"LD_RUNPATH_SEARCH_PATHS[sdk=macosx*]" = "@executable_path/../Frameworks";
 				MACOSX_DEPLOYMENT_TARGET = 26.2;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.0.0;
 				PRODUCT_BUNDLE_IDENTIFIER = "com.zionstudios.battle-game";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				REGISTER_APP_GROUPS = YES;

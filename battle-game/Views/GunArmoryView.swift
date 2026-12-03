@@ -13,6 +13,10 @@ struct GunArmoryView: View {
     @State private var guns: [HeroWeapon] = LoadoutStore.loadout
     @State private var activeSlot: Int = 0
     @State private var deniedRaw: Int?
+    /// Locked gun awaiting buy confirmation. The footer price button and
+    /// taps on a locked tile both land here first — nothing is spent
+    /// until the confirm card's BUY is tapped.
+    @State private var pendingGunBuy: HeroWeapon?
     /// Live backdrop switch: the animated Canvas only starts ticking once
     /// the push transition is done — a static gradient covers the flight
     /// in so opening never hitches mid-slide.
@@ -110,6 +114,28 @@ struct GunArmoryView: View {
                 if !contentReady {
                     BayLoaderView(tint: .blue, label: "LOADING")
                 }
+                // Buy confirmation over the WHOLE screen: dims everything
+                // and shows the gun's info + diamond price before anything
+                // is spent.
+                if let gun = pendingGunBuy {
+                    ZStack {
+                        Color.black.opacity(0.65)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                SoundEngine.shared.uiTap()
+                                pendingGunBuy = nil
+                            }
+                        GunBuyConfirmCard(gun: gun,
+                                          onConfirm: { confirmBuy(gun) },
+                                          onCancel: {
+                                              SoundEngine.shared.uiTap()
+                                              pendingGunBuy = nil
+                                          })
+                            .frame(maxWidth: 340)
+                            .padding(.horizontal, 24)
+                    }
+                    .transition(.opacity)
+                }
             }
         }
         .background(Color.black.ignoresSafeArea(edges: .all))
@@ -130,10 +156,16 @@ struct GunArmoryView: View {
     }
 
     /// Rack tap: unlocked guns fill the active slot (already-slotted guns
-    /// just reselect their slot); locked ones shake. Persists immediately.
+    /// just reselect their slot); locked ones open the buy confirmation
+    /// when affordable, or shake when broke. Persists immediately.
     private func handleTap(_ gun: HeroWeapon) {
         guard GunLocker.isUnlocked(gun) else {
-            deny(gun)
+            SoundEngine.shared.uiTap()
+            if WalletStore.shared.canAfford(gun.diamondCost) {
+                pendingGunBuy = gun
+            } else {
+                deny(gun)
+            }
             return
         }
         SoundEngine.shared.uiTap()
@@ -145,13 +177,22 @@ struct GunArmoryView: View {
         refresh()
     }
 
-    /// Buyout tap: spend diamonds to claim a locked gun early (the wallet
-    /// change re-renders the rack automatically). Broke taps shake.
+    /// Buyout tap: opens the buy confirmation (info + price) instead of
+    /// spending immediately. Broke taps can't happen (button disabled).
     private func handleBuy(_ gun: HeroWeapon) {
+        SoundEngine.shared.uiTap()
+        pendingGunBuy = gun
+    }
+
+    /// Confirm-card BUY: spend diamonds to claim the gun, then close the
+    /// popup. Broke confirms shake (balance may have changed meanwhile).
+    private func confirmBuy(_ gun: HeroWeapon) {
         if UnlockStore.buy(gun) {
             SoundEngine.shared.pickup()
+            pendingGunBuy = nil
         } else {
             deny(gun)
+            pendingGunBuy = nil
         }
         refresh()
     }
@@ -458,7 +499,7 @@ private struct ShowcaseCard: View {
             .overlay(shape.stroke(.yellow.opacity(0.7), lineWidth: 2))
             .shadow(color: .yellow.opacity(0.2), radius: 8)
             Text(gun.name.uppercased())
-                .font(.system(size: 18, weight: .black, design: .monospaced))
+                .font(.system(size: 16, weight: .black, design: .monospaced))
                 .tracking(1)
                 .foregroundStyle(.white)
             Text(gun.blurb)
@@ -659,6 +700,99 @@ private struct GunTileFooter: View {
     }
 }
 
+/// Buy confirmation card for a locked gun: portrait, dossier info
+/// (blurb + special traits + stat meters + ammo), and the diamond price.
+/// Nothing is spent until BUY is tapped — backdrop tap cancels.
+private struct GunBuyConfirmCard: View {
+    let gun: HeroWeapon
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+    private let shape = ShopPixelShape(cut: 6)
+
+    /// Special-trait line: fan width and/or splash. Empty for plain bolts.
+    private var featureLine: String {
+        var parts: [String] = []
+        if gun.pelletCount > 1 { parts.append("\(gun.pelletCount)-PELLET FAN") }
+        if gun.blastRadius > 0 { parts.append("BLAST \(Int(gun.blastRadius))") }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Rectangle()
+                    .fill(.black.opacity(0.65))
+                    .frame(maxWidth: .infinity, minHeight: 72)
+                Image(uiImage: PixelHeroArt.gunImage(gun))
+                    .interpolation(.none)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 52)
+                    .shadow(color: .black.opacity(0.6), radius: 4, y: 3)
+            }
+            .clipShape(shape)
+            .overlay(shape.stroke(.yellow.opacity(0.7), lineWidth: 2))
+            .shadow(color: .yellow.opacity(0.25), radius: 8)
+            Text("CONFIRM BUYOUT")
+                .font(.system(size: 10, weight: .black, design: .monospaced))
+                .tracking(2)
+                .foregroundStyle(.yellow)
+            Text(gun.name.uppercased())
+                .font(.system(size: 14, weight: .black, design: .monospaced))
+                .tracking(1)
+                .foregroundStyle(.white)
+            Text(gun.blurb)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.75))
+            if !featureLine.isEmpty {
+                Text(featureLine)
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .tracking(1)
+                    .foregroundStyle(.orange)
+            }
+            StatPips(label: "DMG", value: Int(gun.damage),
+                     maxValue: Int(HeroWeapon.maxDamage), color: .red, compact: true)
+            StatPips(label: "RNG", value: Int(gun.maxRange),
+                     maxValue: Int(HeroWeapon.maxRangeValue), color: .green, compact: true)
+            RofPips(rate: gun.fireRate)
+            Text("\(gun.magSize) / MAG · ∞ RESERVE")
+                .font(.system(size: 9, weight: .black, design: .monospaced))
+                .foregroundStyle(.cyan)
+            Text("Buy this gun for \(gun.diamondCost) diamonds?")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                Button(action: onCancel) {
+                    Text("CANCEL")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.white)
+                        .frame(width: 100, height: 32)
+                        .background(.white.opacity(0.10))
+                        .clipShape(ShopPixelShape(cut: 4))
+                        .overlay(ShopPixelShape(cut: 4).stroke(.white.opacity(0.35), lineWidth: 1))
+                }
+                Button(action: onConfirm) {
+                    Text("\(gun.diamondCost) ◆ BUY")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.black)
+                        .frame(width: 120, height: 32)
+                        .background(.cyan)
+                        .clipShape(ShopPixelShape(cut: 4))
+                        .overlay(ShopPixelShape(cut: 4).stroke(.white.opacity(0.6), lineWidth: 1))
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color(red: 0.07, green: 0.08, blue: 0.115).opacity(0.98))
+        .clipShape(shape)
+        .overlay(shape.stroke(.yellow.opacity(0.6), lineWidth: 2))
+        .shadow(color: .yellow.opacity(0.25), radius: 12)
+    }
+}
 /// Fire-rate meter: label + 6-block meter + shots/sec readout.
 /// Same pip language as StatPips, relative to the roster max.
 private struct RofPips: View {

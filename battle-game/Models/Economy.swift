@@ -30,35 +30,67 @@ enum Economy {
     static let goldPerDiamond: Int = 50
 
     /// Loadout slot prices (slot 1 is free; slot 2 is bought or granted
-    /// free at Level 5; slots 3…6 are diamond sinks).
+    /// free at Level 5; slots 3…6 are diamond sinks). Steadily escalating:
+    /// each slot costs clearly more than the last, and a full 6-slot bar
+    /// runs 3900 — above a top-tier gun, since slots multiply every gun.
     static func slotCost(_ slot: Int) -> Int {
         switch slot {
-        case 2: return 40
-        case 3: return 100
-        case 4: return 250
-        case 5: return 500
-        case 6: return 1000
+        case 2: return 100
+        case 3: return 300
+        case 4: return 600
+        case 5: return 1100
+        case 6: return 1800
         default: return 0
         }
     }
 
-    /// Hero upgrade tier prices (per track: HP/SPD/SHIELD/DMG I/II/III).
+    /// Hero upgrade tier prices (per track: HP/SPD/DMG I/II/III). One track
+    /// maxes at 370; all three core tracks on one hero total 1110 — about
+    /// a third of a full F2P campaign's lifetime diamonds.
     static func heroUpgradeCost(_ tier: Int) -> Int {
         switch tier {
-        case 1: return 30
-        case 2: return 70
-        case 3: return 130
+        case 1: return 40
+        case 2: return 110
+        case 3: return 220
         default: return 0
         }
     }
 
-    /// Hero add-on prices: health boosters and battle-droid tiers are
-    /// flat test diamonds for now (real curves land with economy pass).
-    static func heroBoosterCost(_ tier: Int) -> Int {
-        1 // test price
+    /// SHIELD tier prices (I/II/III). Deliberately the priciest upgrade
+    /// track (~3x a core track, 1200 to max): 100/200/300 rechargeable
+    /// energy HP more than doubles most heroes' survivability, so it is
+    /// sold as the premium defensive line.
+    static func heroShieldCost(_ tier: Int) -> Int {
+        switch tier {
+        case 1: return 150
+        case 2: return 350
+        case 3: return 700
+        default: return 0
+        }
     }
 
+    /// Health-booster tier prices (75/150/300 HP packs, one use per run).
+    /// Mid-priced consumable power: meaningful every attempt, but it never
+    /// stacks like permanent tracks, so it stays below shield/droid.
+    static func heroBoosterCost(_ tier: Int) -> Int {
+        switch tier {
+        case 1: return 80
+        case 2: return 200
+        case 3: return 450
+        default: return 0
+        }
+    }
+
+    /// Battle-droid tier prices (scout/gunship/elite). The premium add-on:
+    /// a permanent extra gun that never misses its paycheck, so tier III
+    /// sits above every gun but Oblivion. Maxing the droid on one hero
+    /// costs 2400 — a whale signature, and it repeats per hero.
     static func heroDroidCost(_ tier: Int) -> Int {
-        1 // test price — real curve lands with the economy pass
+        switch tier {
+        case 1: return 300
+        case 2: return 700
+        case 3: return 1400
+        default: return 0
+        }
     }
 }

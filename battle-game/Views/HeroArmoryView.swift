@@ -2,7 +2,8 @@ import SwiftUI
 
 /// HeroArmory — pro single-screen hero command bay. No scrolling anywhere:
 /// the hero showcase stands on the LEFT, upgrades run down the RIGHT.
-/// Stage arrows step through the available heroes; the small SWITCH button
+/// Stage arrows step through the full roster, locked heroes included
+/// (locked ones preview with stats + buyout); the small SWITCH button
 /// opens the full choosing screen. Unlocked heroes DEPLOY instantly
 /// (persists immediately), locked ones preview with their unlock level
 /// and deny with a shake.
@@ -17,6 +18,9 @@ struct HeroArmoryView: View {
     /// Upgrade purchase awaiting confirmation. Lives at the top level
     /// so the modal covers the whole screen.
     @State private var pendingBuy: PendingBuy?
+    /// Locked hero awaiting buy confirmation (arrows showcase or roster
+    /// card). Nothing is spent until the confirm card's BUY is tapped.
+    @State private var pendingHeroBuy: HeroDef?
     /// Live backdrop switch: the animated Canvas only starts ticking once
     /// the push transition is done — a static gradient covers the flight
     /// in so opening never hitches mid-slide.
@@ -75,10 +79,11 @@ struct HeroArmoryView: View {
                                            tight: tight,
                                            onPrev: stepPreview(-1),
                                            onNext: stepPreview(1),
-                                           onSwitch: {
-                                               SoundEngine.shared.uiTap()
-                                               withAnimation { showRoster = true }
-                                           })
+                                            onSwitch: {
+                                                SoundEngine.shared.uiTap()
+                                                withAnimation { showRoster = true }
+                                            },
+                                            onBuy: { buyHero(previewHero) })
                                 .frame(width: 300)
                             VStack(spacing: tight ? 6 : 8) {
                                 UpgradeColumn(hero: previewHero,
@@ -110,7 +115,8 @@ struct HeroArmoryView: View {
                                        onSwitch: {
                                            SoundEngine.shared.uiTap()
                                            withAnimation { showRoster = true }
-                                       })
+                                       },
+                                       onBuy: { buyHero(previewHero) })
                         UpgradeColumn(hero: previewHero,
                                       locked: !previewUnlocked,
                                       tight: true) { buy in
@@ -135,6 +141,7 @@ struct HeroArmoryView: View {
                                  previewId: previewId,
                                  deniedId: deniedId,
                                  onPick: pick,
+                                 onBuy: buyHero,
                                  onBack: {
                                      SoundEngine.shared.uiTap()
                                      withAnimation { showRoster = false }
@@ -167,6 +174,28 @@ struct HeroArmoryView: View {
                                            SoundEngine.shared.uiTap()
                                            pendingBuy = nil
                                        })
+                            .frame(maxWidth: 340)
+                            .padding(.horizontal, 24)
+                    }
+                    .transition(.opacity)
+                }
+
+                // Hero buyout over the WHOLE screen: full dossier + price.
+                // Nothing is spent until BUY is tapped.
+                if let hero = pendingHeroBuy {
+                    ZStack {
+                        Color.black.opacity(0.65)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                SoundEngine.shared.uiTap()
+                                pendingHeroBuy = nil
+                            }
+                        HeroBuyConfirmCard(hero: hero,
+                                           onConfirm: { confirmHeroBuy(hero) },
+                                           onCancel: {
+                                               SoundEngine.shared.uiTap()
+                                               pendingHeroBuy = nil
+                                           })
                             .frame(maxWidth: 340)
                             .padding(.horizontal, 24)
                     }
@@ -214,18 +243,50 @@ struct HeroArmoryView: View {
         }
     }
 
-    /// Stage arrows: step through the AVAILABLE (unlocked) heroes — and
-    /// whatever lands on screen IS deployed (no separate deploy step).
+    /// Roster buyout tap: opens the buy confirmation (info + price)
+    /// instead of spending immediately. Broke taps can't happen (the
+    /// roster price button is disabled when broke).
+    private func buyHero(_ hero: HeroDef) {
+        SoundEngine.shared.uiTap()
+        pendingHeroBuy = hero
+    }
+
+    /// Confirm-card BUY: spend diamonds to claim the hero, deploy it on
+    /// the spot, and close everything. Broke confirms shake (balance may
+    /// have changed while the card was open).
+    private func confirmHeroBuy(_ hero: HeroDef) {
+        if HeroRosterClaims.buy(hero) {
+            SoundEngine.shared.pickup()
+            previewId = hero.id
+            selectedId = hero.id
+            HeroRoster.selectedHeroId = hero.id
+            pendingHeroBuy = nil
+            withAnimation { showRoster = false }
+        } else {
+            pendingHeroBuy = nil
+            deniedId = hero.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                if deniedId == hero.id { deniedId = nil }
+            }
+        }
+    }
+
+    /// Stage arrows: step through ALL heroes, locked included — locked
+    /// ones preview with full stats plus a buyout. Whatever unlocked hero
+    /// lands on screen IS deployed (no separate deploy step); locked
+    /// previews never touch the deployed hero.
     private func stepPreview(_ dir: Int) -> () -> Void {
         {
-            let available = HeroRoster.heroes.filter(HeroRoster.isUnlocked)
-            guard !available.isEmpty else { return }
-            let idx = available.firstIndex(where: { $0.id == previewId }) ?? 0
-            let next = available[(idx + dir + available.count) % available.count]
+            let all = HeroRoster.heroes
+            guard !all.isEmpty else { return }
+            let idx = all.firstIndex(where: { $0.id == previewId }) ?? 0
+            let next = all[(idx + dir + all.count) % all.count]
             SoundEngine.shared.uiTap()
             previewId = next.id
-            selectedId = next.id
-            HeroRoster.selectedHeroId = next.id
+            if HeroRoster.isUnlocked(next) {
+                selectedId = next.id
+                HeroRoster.selectedHeroId = next.id
+            }
         }
     }
 
@@ -1001,14 +1062,106 @@ private struct BuyConfirmCard: View {
     }
 }
 
+/// Hero buyout card: portrait, trait, dossier stats, the free-path
+/// reminder, and the diamond price. Nothing is spent until BUY is
+/// tapped — backdrop tap cancels.
+private struct HeroBuyConfirmCard: View {
+    let hero: HeroDef
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+    private let shape = ShopPixelShape(cut: 6)
+
+    private var isPremium: Bool { hero.unlockLevel >= 99 }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Ellipse()
+                    .fill(Color(red: 0.4, green: 0.95, blue: 1).opacity(0.10))
+                    .frame(width: 150, height: 36)
+                    .offset(y: 16)
+                Image(uiImage: HeroPixelArt.portraitImage(for: hero.pixelKind))
+                    .interpolation(.none)
+                    .resizable()
+                    .aspectRatio(contentMode: .fit)
+                    .frame(height: 64)
+                    .shadow(color: .cyan.opacity(0.35), radius: 10)
+            }
+            .frame(maxWidth: .infinity)
+            .background(.black.opacity(0.6))
+            .clipShape(shape)
+            .overlay(shape.stroke(.yellow.opacity(0.7), lineWidth: 2))
+            .shadow(color: .yellow.opacity(0.25), radius: 8)
+            Text("CONFIRM BUYOUT")
+                .font(.system(size: 10, weight: .black, design: .monospaced))
+                .tracking(2)
+                .foregroundStyle(.yellow)
+            Text("\(hero.displayName.uppercased()) · \(hero.trait)")
+                .font(.system(size: 12, weight: .black, design: .monospaced))
+                .tracking(1)
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(hero.blurb)
+                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.75))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+            StatPips(label: "HP", value: Int(HeroUpgrades.maxHP(heroId: hero.id)),
+                     maxValue: 780, color: .green, compact: true)
+            StatPips(label: "SPD", value: Int(HeroUpgrades.speedValue(heroId: hero.id)),
+                     maxValue: 23, color: .cyan, compact: true)
+            StatPips(label: "DMG", value: Int(HeroUpgrades.damageBonus(heroId: hero.id)),
+                     maxValue: 30, color: .orange, compact: true)
+            Text(isPremium ? "PREMIUM — NO FREE UNLOCK"
+                           : "OR CLAIM FREE AT LEVEL \(hero.unlockLevel)")
+                .font(.system(size: 9, weight: .black, design: .monospaced))
+                .tracking(1)
+                .foregroundStyle(.white.opacity(0.55))
+            Text("Buy \(hero.displayName) for \(hero.diamondCost) diamonds?")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+            HStack(spacing: 8) {
+                Button(action: onCancel) {
+                    Text("CANCEL")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.white)
+                        .frame(width: 100, height: 32)
+                        .background(.white.opacity(0.10))
+                        .clipShape(ShopPixelShape(cut: 4))
+                        .overlay(ShopPixelShape(cut: 4).stroke(.white.opacity(0.35), lineWidth: 1))
+                }
+                Button(action: onConfirm) {
+                    Text("\(hero.diamondCost) ◆ BUY")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.black)
+                        .frame(width: 120, height: 32)
+                        .background(.cyan)
+                        .clipShape(ShopPixelShape(cut: 4))
+                        .overlay(ShopPixelShape(cut: 4).stroke(.white.opacity(0.6), lineWidth: 1))
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color(red: 0.04, green: 0.08, blue: 0.11).opacity(0.98))
+        .clipShape(shape)
+        .overlay(shape.stroke(.yellow.opacity(0.6), lineWidth: 2))
+        .shadow(color: .yellow.opacity(0.25), radius: 12)
+    }
+}
+
 // MARK: - Right: showcase
 
 /// Hero showcase (LEFT column): glow-pad stage with step arrows, name +
-/// trait, dossier blurb and stat pips. Whatever hero is displayed IS the
-/// deployed one — arrows and the choosing screen deploy on the spot, so
-/// there is no separate deploy control. The status chip (ACTIVE / READY /
-/// LVL) doubles as the SWITCH button into the choosing screen.
-/// Everything fixed-height so the column never pushes the screen.
+/// trait, dossier blurb and stat pips. Whatever UNLOCKED hero is displayed
+/// IS the deployed one — arrows deploy on the spot. Locked heroes preview
+/// with full stats plus a BUY HERO button into the buy confirmation.
+/// The status chip (ACTIVE / SWITCH / LVL / PREMIUM) opens the choosing
+/// screen. Everything fixed-height so the column never pushes the screen.
 private struct ShowcaseColumn: View {
     let hero: HeroDef
     let isActive: Bool
@@ -1017,7 +1170,13 @@ private struct ShowcaseColumn: View {
     let onPrev: () -> Void
     let onNext: () -> Void
     let onSwitch: () -> Void
+    /// Locked-hero buyout tap — opens the buy confirmation.
+    let onBuy: () -> Void
     private let shape = ShopPixelShape(cut: 8)
+
+    /// Premium-only heroes (no milestone) sell the fantasy, not a level.
+    private var isPremium: Bool { hero.unlockLevel >= 99 }
+    private var canAfford: Bool { WalletStore.shared.canAfford(hero.diamondCost) }
 
     var body: some View {
         VStack(spacing: tight ? 6 : 8) {
@@ -1033,7 +1192,7 @@ private struct ShowcaseColumn: View {
                     .interpolation(.none)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(height: tight ? 104 : 128)
+                    .frame(height: tight ? 92 : 128)
                     .shadow(color: .cyan.opacity(0.35), radius: 14)
                     .saturation(locked ? 0.4 : 1)
                     .opacity(locked ? 0.75 : 1)
@@ -1058,7 +1217,7 @@ private struct ShowcaseColumn: View {
                 }
                 .padding(8)
             }
-            .frame(maxWidth: .infinity, minHeight: tight ? 148 : 178)
+            .frame(maxWidth: .infinity, minHeight: tight ? 132 : 178)
             .background(.black.opacity(0.6))
             .clipShape(shape)
             .overlay(shape.stroke(.cyan.opacity(0.5), lineWidth: 2))
@@ -1085,20 +1244,43 @@ private struct ShowcaseColumn: View {
                 DossierStatRow(icon: .hp, label: "HEALTH",
                                value: "\(Int(HeroUpgrades.maxHP(heroId: hero.id)))",
                                lit: pips(Int(HeroUpgrades.maxHP(heroId: hero.id)), 780),
-                               color: .green)
+                               color: .green, tight: tight)
                 DossierStatRow(icon: .speed, label: "SPEED",
                                value: "\(Int(HeroUpgrades.speedValue(heroId: hero.id)))",
                                lit: pips(Int(HeroUpgrades.speedValue(heroId: hero.id)), 23),
-                               color: .cyan)
+                               color: .cyan, tight: tight)
                 DossierStatRow(icon: .damage, label: "DAMAGE",
                                value: "+\(Int(HeroUpgrades.damageBonus(heroId: hero.id)))",
                                lit: pips(Int(HeroUpgrades.damageBonus(heroId: hero.id)), 30),
-                               color: .orange)
+                               color: .orange, tight: tight)
                 DossierStatRow(icon: shieldIcon(HeroUpgrades.tier(heroId: hero.id, track: .shield)),
                                label: "SHIELD",
                                value: "\(Int(HeroUpgrades.shieldMax(heroId: hero.id)))",
                                lit: HeroUpgrades.tier(heroId: hero.id, track: .shield) * 2,
-                               color: .cyan)
+                               color: .cyan, tight: tight)
+                // Locked preview buyout: one compact row — price on the
+                // left, free path on the right. Opens the buy confirmation.
+                if locked, hero.diamondCost > 0 {
+                    Button(action: onBuy) {
+                        HStack(spacing: 6) {
+                            Text("\(hero.diamondCost) ◆ BUY")
+                                .font(.system(size: 11, weight: .black, design: .monospaced))
+                                .monospacedDigit()
+                            Spacer(minLength: 2)
+                            Text(isPremium ? "PREMIUM" : "FREE LVL \(hero.unlockLevel)")
+                                .font(.system(size: 8, weight: .black, design: .monospaced))
+                                .tracking(1)
+                        }
+                        .foregroundStyle(canAfford ? .black : .gray)
+                        .padding(.horizontal, 10).padding(.vertical, 7)
+                        .frame(maxWidth: .infinity)
+                        .background(canAfford ? .cyan : .white.opacity(0.08))
+                        .clipShape(ShopPixelShape(cut: 4))
+                        .overlay(ShopPixelShape(cut: 4).stroke(
+                            canAfford ? .white.opacity(0.6) : .clear, lineWidth: 1))
+                    }
+                    .disabled(!canAfford)
+                }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
@@ -1134,7 +1316,7 @@ private struct ShowcaseColumn: View {
 
     private var chipText: String {
         if isActive { return "ACTIVE" }
-        if locked { return "LVL \(hero.unlockLevel)" }
+        if locked { return isPremium ? "PREMIUM" : "LVL \(hero.unlockLevel)" }
         return "SWITCH"
     }
 
@@ -1147,25 +1329,27 @@ private struct ShowcaseColumn: View {
 
 /// One large dossier stat line: pixel icon + label on the left, chunky
 /// pips + big live value on the right. HP over SPD over DMG over SHIELD.
+/// Tight mode shrinks the row so the column fits short landscapes.
 private struct DossierStatRow: View {
     let icon: AddonIconKind
     let label: String
     let value: String
     let lit: Int
     let color: Color
+    var tight: Bool = false
 
     var body: some View {
         HStack(spacing: 8) {
             ZStack {
                 Rectangle()
                     .fill(.black.opacity(0.6))
-                    .frame(width: 30, height: 30)
+                    .frame(width: tight ? 24 : 30, height: tight ? 24 : 30)
                     .overlay(Rectangle().stroke(.cyan.opacity(0.35), lineWidth: 1))
-                AddonPixelSprite(kind: icon, zoom: 0.7)
+                AddonPixelSprite(kind: icon, zoom: tight ? 0.55 : 0.7)
             }
-            .frame(width: 30, height: 30)
+            .frame(width: tight ? 24 : 30, height: tight ? 24 : 30)
             Text(label)
-                .font(.system(size: 12, weight: .black, design: .monospaced))
+                .font(.system(size: tight ? 10 : 12, weight: .black, design: .monospaced))
                 .tracking(1)
                 .foregroundStyle(.white.opacity(0.85))
             Spacer(minLength: 4)
@@ -1173,16 +1357,16 @@ private struct DossierStatRow: View {
                 ForEach(0..<6, id: \.self) { i in
                     Rectangle()
                         .fill(i < lit ? color : .white.opacity(0.15))
-                        .frame(width: 10, height: 9)
+                        .frame(width: tight ? 8 : 10, height: tight ? 7 : 9)
                 }
             }
             Text(value)
-                .font(.system(size: 16, weight: .black, design: .monospaced))
+                .font(.system(size: tight ? 13 : 16, weight: .black, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(.white)
-                .frame(minWidth: 52, alignment: .trailing)
+                .frame(minWidth: tight ? 44 : 52, alignment: .trailing)
         }
-        .frame(height: 30)
+        .frame(height: tight ? 24 : 30)
     }
 }
 
@@ -1208,12 +1392,14 @@ private struct StageArrow: View {
 
 /// Full hero choosing screen: all twelve fighters as cards in a fixed
 /// grid (4 columns, no scrolling). Locked cards veil with their unlock
-/// level; the deployed card glows yellow. Back chevron returns to the bay.
+/// level (or PREMIUM when milestone-free) plus a diamond buyout; the
+/// deployed card glows yellow. Back chevron returns to the bay.
 private struct RosterScreen: View {
     let selectedId: String
     let previewId: String
     let deniedId: String?
     let onPick: (HeroDef) -> Void
+    let onBuy: (HeroDef) -> Void
     let onBack: () -> Void
 
     private let columns = [
@@ -1252,7 +1438,8 @@ private struct RosterScreen: View {
                                    isActive: hero.id == selectedId,
                                    isPreview: hero.id == previewId,
                                    denied: deniedId == hero.id,
-                                   tight: false)
+                                   tight: false,
+                                   onBuy: onBuy)
                         .onTapGesture { onPick(hero) }
                 }
             }
@@ -1271,8 +1458,11 @@ private struct RosterMiniCard: View {
     let isPreview: Bool
     let denied: Bool
     let tight: Bool
+    let onBuy: (HeroDef) -> Void
 
     private var locked: Bool { !HeroRoster.isUnlocked(hero) }
+    /// Premium-only heroes (no milestone) sell the fantasy, not a level.
+    private var isPremium: Bool { hero.unlockLevel >= 99 }
     private let shape = ShopPixelShape(cut: 6)
 
     var body: some View {
@@ -1291,7 +1481,7 @@ private struct RosterMiniCard: View {
                         Image(systemName: "lock.fill")
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(.white)
-                        Text("LVL \(hero.unlockLevel)")
+                        Text(isPremium ? "PREMIUM" : "LVL \(hero.unlockLevel)")
                             .font(.system(size: 7, weight: .black, design: .monospaced))
                             .tracking(1)
                             .foregroundStyle(.black)
@@ -1330,6 +1520,31 @@ private struct RosterMiniCard: View {
                 .foregroundStyle(isActive ? .yellow : locked ? .white.opacity(0.45) : .white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+            // Buyout footer: LVL/PREMIUM chip + diamond price on locked
+            // heroes. Mirrors the gun rack: affordable buys are tappable
+            // cyan, broke ones read dim and refuse. Buying deploys.
+            if locked, hero.diamondCost > 0 {
+                HStack(spacing: 3) {
+                    Text(isPremium ? "PREM" : "LVL \(hero.unlockLevel)")
+                        .font(.system(size: 7, weight: .black, design: .monospaced))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 4).padding(.vertical, 2)
+                        .background(.cyan)
+                    Spacer(minLength: 0)
+                    Button {
+                        onBuy(hero)
+                    } label: {
+                        Text("\(hero.diamondCost)◆")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(WalletStore.shared.canAfford(hero.diamondCost) ? .black : .gray)
+                            .padding(.horizontal, 5).padding(.vertical, 2)
+                            .background(WalletStore.shared.canAfford(hero.diamondCost) ? .cyan : .white.opacity(0.08))
+                            .clipShape(ShopPixelShape(cut: 3))
+                    }
+                    .disabled(!WalletStore.shared.canAfford(hero.diamondCost))
+                }
+            }
         }
         .frame(maxWidth: .infinity)
     }

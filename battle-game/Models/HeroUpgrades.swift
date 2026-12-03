@@ -45,10 +45,14 @@ enum HeroUpgrades {
             max(0, UserDefaults.standard.integer(forKey: key(heroId: heroId, track: track))))
     }
 
-    /// Next-tier price, nil when maxed.
+    /// Next-tier price, nil when maxed. SHIELD rides its own premium
+    /// curve (Economy.heroShieldCost); HP/SPD/DMG share the core curve.
     static func nextCost(heroId: String, track: HeroUpgradeTrack) -> Int? {
         let t = tier(heroId: heroId, track: track)
-        return t < HeroUpgradeTrack.maxTier ? Economy.heroUpgradeCost(t + 1) : nil
+        guard t < HeroUpgradeTrack.maxTier else { return nil }
+        return track == .shield
+            ? Economy.heroShieldCost(t + 1)
+            : Economy.heroUpgradeCost(t + 1)
     }
 
     /// Buys the next tier. Returns false when maxed or broke.
@@ -226,7 +230,7 @@ enum HeroAddons {
         }
     }
 
-    /// Next-tier price, nil when maxed. Flat 1 diamond while tuning.
+    /// Next-tier price, nil when maxed. Premium curve (300/700/1400).
     static func droidCost(heroId: String) -> Int? {
         let t = droidTier(heroId: heroId)
         return t < droidMax ? Economy.heroDroidCost(t + 1) : nil

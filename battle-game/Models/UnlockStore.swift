@@ -50,6 +50,21 @@ enum HeroRosterClaims {
         claimedIds.contains(hero.id)
     }
 
+    /// Diamond buyout: spends the hero's price and records ownership in
+    /// one call. Returns false (no charge) when free, already owned, or
+    /// broke. Milestone grants keep working after a buyout is skipped —
+    /// and a bought hero never re-offers its milestone modal, since
+    /// HeroRoster.isUnlocked already sees the recorded claim.
+    @discardableResult
+    static func buy(_ hero: HeroDef) -> Bool {
+        guard hero.diamondCost > 0,
+              !owns(hero),
+              HeroRoster.heroes.contains(where: { $0.id == hero.id }),
+              WalletStore.shared.spend(hero.diamondCost) else { return false }
+        record(hero)
+        return true
+    }
+
     /// Records a claimed hero and selects it for future battles.
     static func claim(_ hero: HeroDef) {
         record(hero)

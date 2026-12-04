@@ -130,20 +130,6 @@ struct MainMenuView: View {
                             }
                             Button {
                                 SoundEngine.shared.uiTap()
-                                path.append(Route.cutscene)
-                            } label: {
-                                PixelCommandButton(title: "CUTSCENE", systemIcon: "film.fill",
-                                                   style: .ghost)
-                            }
-                            Button {
-                                SoundEngine.shared.uiTap()
-                                path.append(Route.endscene)
-                            } label: {
-                                PixelCommandButton(title: "END SCENE", systemIcon: "flag.checkered",
-                                                   style: .ghost)
-                            }
-                            Button {
-                                SoundEngine.shared.uiTap()
                                 path.append(Route.settings)
                             } label: {
                                 PixelCommandButton(title: "SETTINGS", systemIcon: "gearshape.fill",

@@ -57,14 +57,17 @@ struct GunArmoryView: View {
                 Group {
                     if contentReady {
                 VStack(alignment: .leading, spacing: 10) {
-                    SlimTopBar(unlocked: unlockedCount,
-                               total: HeroWeapon.allCases.count,
-                               diamonds: wallet.diamonds) {
+                    ArmoryNavBar(title: "GUN ARMORY",
+                                 unlocked: unlockedCount,
+                                 total: HeroWeapon.allCases.count,
+                                 diamonds: wallet.diamonds) {
                         SoundEngine.shared.uiTap()
                         dismiss()
                     }
                     if geo.size.width > 700 {
                         // Landscape: showcase pinned left, rack scrolls right.
+                        // The column caps at 300 but shrinks on narrow
+                        // screens so it can never push past the edge.
                         HStack(alignment: .top, spacing: 12) {
                             VStack(spacing: 10) {
                                 LoadoutBar(guns: guns, activeSlot: activeSlot,
@@ -76,7 +79,7 @@ struct GunArmoryView: View {
                                     EmptyShowcaseCard(slot: activeSlot)
                                 }
                             }
-                            .frame(width: 300)
+                            .frame(width: min(300, max(220, geo.size.width * 0.36)))
                             ScrollView(.vertical, showsIndicators: false) {
                                 RackGrid(slotted: guns,
                                          deniedRaw: deniedRaw,
@@ -218,64 +221,6 @@ struct GunArmoryView: View {
     }
 }
 
-/// Slim floating strip: no title — the shop interior speaks for itself.
-/// Unlocked counter + diamond balance left, DONE right.
-private struct SlimTopBar: View {
-    let unlocked: Int
-    let total: Int
-    let diamonds: Int
-    let onDone: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 5) {
-                DiamondChip()
-                Text("\(diamonds)")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(.cyan)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 6)
-            .background(.black.opacity(0.6))
-            .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
-            NavigationLink {
-                ShopView()
-            } label: {
-                Text("+ GET")
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                    .tracking(1)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(.cyan)
-                    .clipShape(ShopPixelShape(cut: 5))
-                    .overlay(ShopPixelShape(cut: 5).stroke(.white.opacity(0.6), lineWidth: 1.5))
-            }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded {
-                SoundEngine.shared.uiTap()
-            })
-            Text("\(unlocked)/\(total)")
-                .font(.system(size: 12, weight: .black, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(.yellow)
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(.black.opacity(0.6))
-                .overlay(Rectangle().stroke(.yellow.opacity(0.45), lineWidth: 1))
-            Spacer()
-            Button(action: onDone) {
-                Text("DONE")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(.yellow)
-                    .clipShape(ShopPixelShape(cut: 5))
-                    .overlay(ShopPixelShape(cut: 5).stroke(.white.opacity(0.6), lineWidth: 2))
-            }
-        }
-    }
-}
-
 /// Gun-shop interior backdrop (one cheap Canvas): riveted steel wall over
 /// a dark floor, warm work lamp with a faint mains flicker + light cone,
 /// hazard stripe on the wall/floor seam, giant crosshair watermark, and
@@ -366,13 +311,18 @@ private struct LoadoutBar: View {
     let onSlot: (Int) -> Void
     let onBuySlot: () -> Void
 
+    /// Wrapping grid (never a fixed row): 6 slots + the buy button can
+    /// never exceed the column width on any screen size.
+    private let slotColumns = [GridItem(.adaptive(minimum: 52, maximum: 60),
+                                        spacing: 8)]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("LOADOUT // SLOT 1 STARTS THE BATTLE")
                 .font(.system(size: 10, weight: .black, design: .monospaced))
                 .tracking(2)
                 .foregroundStyle(.yellow)
-            HStack(spacing: 8) {
+            LazyVGrid(columns: slotColumns, spacing: 8) {
                 ForEach(0..<LoadoutStore.slotCount, id: \.self) { slot in
                     SlotTile(slot: slot,
                              gun: slot < guns.count ? guns[slot] : nil,
@@ -399,7 +349,6 @@ private struct LoadoutBar: View {
                     }
                     .disabled(!WalletStore.shared.canAfford(cost))
                 }
-                Spacer(minLength: 0)
             }
         }
         .padding(10)
@@ -523,11 +472,6 @@ private struct ShowcaseCard: View {
             StatPips(label: "DMG", value: Int(gun.damage), maxValue: Int(HeroWeapon.maxDamage), color: .red)
             StatPips(label: "RNG", value: Int(gun.maxRange), maxValue: Int(HeroWeapon.maxRangeValue), color: .green)
             RofPips(rate: gun.fireRate)
-            Text("TAP A RACK TILE TO FILL THIS SLOT")
-                .font(.system(size: 9, weight: .bold, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(.white.opacity(0.35))
-                .padding(.top, 2)
         }
         .padding(14)
         .background(Color(red: 0.07, green: 0.08, blue: 0.115).opacity(0.92))
@@ -573,12 +517,8 @@ private struct EmptyShowcaseCard: View {
                 .font(.system(size: 13, weight: .black, design: .monospaced))
                 .tracking(2)
                 .foregroundStyle(.white.opacity(0.7))
-            Text("PICK A GUN FROM THE RACK")
-                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(.cyan)
         }
-        .frame(maxWidth: .infinity, minHeight: 120)
+        .frame(maxWidth: .infinity, minHeight: 80)
         .background(.black.opacity(0.55))
         .clipShape(shape)
         .overlay(shape.stroke(.white.opacity(0.2), lineWidth: 2))
@@ -735,15 +675,17 @@ private struct GunBuyConfirmCard: View {
 
     var body: some View {
         VStack(spacing: 6) {
+            // Snug art pad: hugs the gun instead of stretching full card
+            // width, so narrow guns don't float in empty space.
             ZStack {
                 Rectangle()
                     .fill(.black.opacity(0.65))
-                    .frame(maxWidth: .infinity, minHeight: 72)
+                    .frame(width: 210, height: 68)
                 Image(uiImage: PixelHeroArt.gunImage(gun))
                     .interpolation(.none)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .frame(height: 52)
+                    .frame(maxWidth: 194, maxHeight: 56)
                     .shadow(color: .black.opacity(0.6), radius: 4, y: 3)
             }
             .clipShape(shape)

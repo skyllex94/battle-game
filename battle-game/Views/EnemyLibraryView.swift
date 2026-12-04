@@ -151,6 +151,15 @@ private struct EnemyDossierCard: View {
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.3))
                         .lineLimit(2)
+                    // Invisible stat row: keeps the sealed card exactly
+                    // as tall as an opened one, with zero intel shown.
+                    HStack(spacing: 5) {
+                        miniStat("HP", Int(kind.baseHP.rounded()))
+                        miniStat("SPD", Int(kind.moveSpeed.rounded()))
+                        miniStat("DMG", Int(kind.attackDamage.rounded()))
+                    }
+                    .opacity(0)
+                    .accessibilityHidden(true)
                 }
                 HStack(spacing: 5) {
                     Rectangle()

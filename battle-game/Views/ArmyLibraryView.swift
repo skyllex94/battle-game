@@ -148,6 +148,15 @@ private struct ArmyDossierCard: View {
                         .font(.system(size: 9, weight: .medium, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.3))
                         .lineLimit(2)
+                    // Invisible stat row: keeps the sealed card exactly
+                    // as tall as an opened one, with zero intel shown.
+                    HStack(spacing: 5) {
+                        miniStat("HP", Int(kind.hp.rounded()))
+                        miniStat("SPD", Int(kind.speed.rounded()))
+                        miniStat("DMG", Int(kind.damage.rounded()))
+                    }
+                    .opacity(0)
+                    .accessibilityHidden(true)
                 }
                 HStack(spacing: 6) {
                     if ready {

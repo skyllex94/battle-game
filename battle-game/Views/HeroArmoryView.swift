@@ -64,7 +64,9 @@ struct HeroArmoryView: View {
                 Group {
                     if contentReady {
                 VStack(spacing: tight ? 6 : 8) {
-                    ArmoryHeader(unlockedCount: unlockedCount,
+                    ArmoryNavBar(title: "HERO ARMORY",
+                                 unlocked: unlockedCount,
+                                 total: HeroRoster.heroes.count,
                                  diamonds: wallet.diamonds) {
                         SoundEngine.shared.uiTap()
                         dismiss()
@@ -132,8 +134,8 @@ struct HeroArmoryView: View {
                     }
                 }
                 .padding(.horizontal, 20)
-                .padding(.top, tight ? 6 : 10)
-                .padding(.bottom, tight ? 8 : 12)
+                .padding(.top, 12)
+                .padding(.bottom, 20)
 
                 // Choosing screen slides over the bay — full-bleed opaque
                 // deck, so the bay never shows through.
@@ -388,70 +390,6 @@ private enum PendingBuy {
 
 private func roman(_ tier: Int) -> String {
     ["", "I", "II", "III"][min(max(tier, 0), 3)]
-}
-
-// MARK: - Header
-
-/// Slim command bar: title + readiness + diamond balance + DONE.
-private struct ArmoryHeader: View {
-    let unlockedCount: Int
-    let diamonds: Int
-    let onDone: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text("HERO ARMORY")
-                .font(.system(size: 15, weight: .black, design: .monospaced))
-                .tracking(3)
-                .foregroundStyle(.white)
-            Text("\(unlockedCount)/\(HeroRoster.heroes.count) READY")
-                .font(.system(size: 10, weight: .black, design: .monospaced))
-                .tracking(1)
-                .foregroundStyle(.cyan)
-                .padding(.horizontal, 8).padding(.vertical, 4)
-                .background(.black.opacity(0.6))
-                .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
-            Spacer()
-            HStack(spacing: 4) {
-                Text("◆")
-                    .font(.system(size: 10, weight: .black))
-                    .foregroundStyle(.cyan)
-                Text("\(diamonds)")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .monospacedDigit()
-                    .foregroundStyle(.cyan)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(.black.opacity(0.6))
-            .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
-            NavigationLink {
-                ShopView()
-            } label: {
-                Text("+ GET")
-                    .font(.system(size: 10, weight: .black, design: .monospaced))
-                    .tracking(1)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(.cyan)
-                    .clipShape(ShopPixelShape(cut: 5))
-                    .overlay(ShopPixelShape(cut: 5).stroke(.white.opacity(0.6), lineWidth: 1.5))
-            }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture().onEnded {
-                SoundEngine.shared.uiTap()
-            })
-            Button(action: onDone) {
-                Text("DONE")
-                    .font(.system(size: 12, weight: .black, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 14).padding(.vertical, 7)
-                    .background(.yellow)
-                    .clipShape(ShopPixelShape(cut: 5))
-                    .overlay(ShopPixelShape(cut: 5).stroke(.white.opacity(0.6), lineWidth: 2))
-            }
-        }
-    }
 }
 
 // MARK: - Right: upgrades + add-ons

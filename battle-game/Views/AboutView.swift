@@ -109,6 +109,7 @@ struct AboutView: View {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 14),
                                 GridItem(.flexible(), spacing: 14)], spacing: 14) {
                 gamePanel
+                storylinePanel
                 storePanel
                 supportPanel
                 versionPanel
@@ -116,6 +117,7 @@ struct AboutView: View {
         } else {
             VStack(spacing: 14) {
                 gamePanel
+                storylinePanel
                 storePanel
                 supportPanel
                 versionPanel
@@ -140,6 +142,100 @@ struct AboutView: View {
                     AboutStatChip(label: "SIDES", value: "BLUE VS RED")
                 }
             }
+        }
+    }
+
+    /// Story archive: prologue + ending replays, each locked until its
+    /// story beat is reached in play (first CAMPAIGN entry / finale
+    /// clear). Locked rows are dimmed and inert — no dead ends, since
+    /// presenting the beat (even via SKIP) unlocks its replay.
+    private var storylinePanel: some View {
+        AboutPanel(title: "STORYLINE", tag: "ARCHIVE", icon: .film, accent: .purple) {
+            VStack(spacing: 10) {
+                storyLink(
+                    title: "PROLOGUE",
+                    subtitle: CampaignData.hasSeenIntro
+                        ? "The march to Emra begins — replay"
+                        : "LOCKED — START THE CAMPAIGN",
+                    tint: .cyan,
+                    locked: !CampaignData.hasSeenIntro,
+                    destination: CutsceneView()
+                )
+                storyLink(
+                    title: "ENDING",
+                    subtitle: CampaignData.didFinishCampaign
+                        ? "Emra is ours — replay the victory"
+                        : "LOCKED — CLEAR ALL \(CampaignData.levels.count) REGIONS",
+                    tint: .yellow,
+                    locked: !CampaignData.didFinishCampaign,
+                    destination: EndCutsceneView()
+                )
+                Text("Story beats unlock as you reach them in the campaign.")
+                    .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.4))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func storyLink<Destination: View>(
+        title: String,
+        subtitle: String,
+        tint: Color,
+        locked: Bool,
+        destination: Destination
+    ) -> some View {
+        if locked {
+            HStack(spacing: 10) {
+                AboutPixelIcon(glyph: .lock, color: .white.opacity(0.3), size: 15)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(1.2)
+                        .foregroundStyle(.white.opacity(0.35))
+                    Text(subtitle)
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.3))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Spacer()
+                AboutPixelIcon(glyph: .lock, color: .white.opacity(0.25), size: 10)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.45))
+            .overlay(Rectangle().stroke(.white.opacity(0.12), lineWidth: 1))
+        } else {
+            NavigationLink {
+                destination
+            } label: {
+                HStack(spacing: 10) {
+                    AboutPixelIcon(glyph: .film, color: tint, size: 15)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title)
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .tracking(1.2)
+                            .foregroundStyle(tint)
+                        Text(subtitle)
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.4))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                    }
+                    Spacer()
+                    AboutPixelIcon(glyph: .chevron, color: .white.opacity(0.35), size: 10)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.45))
+                .overlay(Rectangle().stroke(tint.opacity(0.28), lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture().onEnded {
+                SoundEngine.shared.uiTap()
+            })
         }
     }
 
@@ -420,7 +516,7 @@ private enum AboutBackdrop {
 
 /// 8x8 pixel-art glyphs drawn as hard-edged blocks. `#` = filled, `.` = empty.
 private enum AboutPixelGlyph {
-    case back, chevron, info, star, grid, mail, bulb, warning, disk
+    case back, chevron, info, star, grid, mail, bulb, warning, disk, film, lock
 
     var pattern: [String] {
         switch self {
@@ -505,6 +601,24 @@ private enum AboutPixelGlyph {
                     "#.#..#.#",
                     "#.#..#.#",
                     "########"]
+        case .film:
+            return ["########",
+                    "#.#..#.#",
+                    "#.#..#.#",
+                    "########",
+                    "########",
+                    "#.#..#.#",
+                    "#.#..#.#",
+                    "########"]
+        case .lock:
+            return ["...##...",
+                    "..#..#..",
+                    "..#..#..",
+                    ".######.",
+                    ".######.",
+                    ".##..##.",
+                    ".##..##.",
+                    ".######."]
         }
     }
 }

@@ -1,10 +1,9 @@
-import SpriteKit
 import SwiftUI
 
-/// MainMenu — live pixel-art battlefield backdrop (MainMenuBattleScene:
-/// twilight sky, mountain + ruin panorama, treeline, moss lane, blue vs
-/// red towers trading fire) with a pixel-command UI on top.
-/// Landscape: war-room title left, DEPLOY + SETTINGS right.
+/// MainMenu — original "Muster at Dusk" pixel-art backdrop (ringed giant,
+/// fleet anchorage, dropship descents, troops massing on the forward
+/// ridge) with a pixel-command UI on top.
+/// Landscape: war-room title left, command buttons right.
 struct MainMenuView: View {
     @State private var blink = false
     /// Campaign navigation path: menu → map → briefing → battle.
@@ -14,20 +13,13 @@ struct MainMenuView: View {
     /// Daily-deal popup: delayed once-per-day overlay above the menu.
     @State private var showDealPopup = false
 
-    // One shared scene so the battlefield doesn't restart on redraw.
-    private static let battleScene: MainMenuBattleScene = {
-        let s = MainMenuBattleScene(size: CGSize(width: 1334, height: 750))
-        return s
-    }()
-
     var body: some View {
         NavigationStack(path: $path) {
             ZStack {
-                // Living battlefield, edge-to-edge: this layer ignores the
-                // safe area so there are no black bars at the notch / home
-                // bar. (Sizing it inside a safe-area GeometryReader was
-                // what letterboxed it.)
-                SpriteView(scene: Self.battleScene, options: [.ignoresSiblingOrder])
+                // Living muster-field backdrop, edge-to-edge: this layer
+                // ignores the safe area so there are no black bars at the
+                // notch / home bar.
+                MainMenuBackdropView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(edges: .all)
                 // Readability grade: lift the left for text, keep the
@@ -84,7 +76,7 @@ struct MainMenuView: View {
                                     }
                                 }
                             Spacer()
-                            Text("3 MISSIONS • 6 HEROES • BLUE VS RED")
+                            Text("35 REGIONS • 12 HEROES • BLUE VS RED")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .tracking(1)
                                 .foregroundStyle(.white.opacity(0.55))

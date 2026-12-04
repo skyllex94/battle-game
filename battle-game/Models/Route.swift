@@ -10,6 +10,7 @@ enum Route: Hashable {
     case endscene
     case settings
     case about
+    case shop
     case detail(levelId: Int)
     case prep(levelId: Int)
     case game(levelId: Int, heroId: String)

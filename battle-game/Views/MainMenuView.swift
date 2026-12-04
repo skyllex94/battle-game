@@ -103,6 +103,13 @@ struct MainMenuView: View {
                             }
                             Button {
                                 SoundEngine.shared.uiTap()
+                                path.append(Route.shop)
+                            } label: {
+                                PixelCommandButton(title: "SHOP", systemIcon: "diamond.fill",
+                                                   style: .ghost)
+                            }
+                            Button {
+                                SoundEngine.shared.uiTap()
                                 path.append(Route.cutscene)
                             } label: {
                                 PixelCommandButton(title: "CUTSCENE", systemIcon: "film.fill",
@@ -164,6 +171,8 @@ struct MainMenuView: View {
                     SettingsView()
                 case .about:
                     AboutView()
+                case .shop:
+                    ShopView()
                 case .detail(let id):
                     LevelDetailView(level: CampaignData.levels.first(where: { $0.id == id })
                         ?? CampaignData.levels[0], path: $path)

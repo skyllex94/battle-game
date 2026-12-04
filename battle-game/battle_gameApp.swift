@@ -13,6 +13,11 @@ struct battle_gameApp: App {
         WindowGroup {
             ContentView()
                 .preferredColorScheme(.dark)
+                .task {
+                    // Best practice: start the transaction listener once at
+                    // launch so interrupted / Ask-to-Buy purchases complete.
+                    StoreService.shared.start()
+                }
         }
     }
 }

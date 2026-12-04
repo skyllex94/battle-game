@@ -421,6 +421,22 @@ private struct ArmoryHeader: View {
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(.black.opacity(0.6))
             .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
+            NavigationLink {
+                ShopView()
+            } label: {
+                Text("+ GET")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .tracking(1)
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(.cyan)
+                    .clipShape(ShopPixelShape(cut: 5))
+                    .overlay(ShopPixelShape(cut: 5).stroke(.white.opacity(0.6), lineWidth: 1.5))
+            }
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture().onEnded {
+                SoundEngine.shared.uiTap()
+            })
             Button(action: onDone) {
                 Text("DONE")
                     .font(.system(size: 12, weight: .black, design: .monospaced))

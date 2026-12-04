@@ -143,9 +143,15 @@ struct CampaignData {
     private static let unlockedKey = "campaign.unlockedLevel"
     private static let starsKeyPrefix = "campaign.stars.level."
     private static let mapPanFracKey = "campaign.mapPanFraction"
+    /// Shown-once intro: CAMPAIGN auto-plays the prologue until seen.
+    /// Replay stays available via the menu's CUTSCENE button.
+    private static let introSeenKey = "campaign.introSeen"
+    /// Set on the first final-level clear. Drives the victory styling
+    /// and map/menu completion touches.
+    private static let finishedKey = "campaign.finished"
 
     /// DEBUG: unlock all campaign levels for testing.
-    static let debugUnlockAllLevels = true
+    static let debugUnlockAllLevels = false
 
     /// Highest level id the player may enter. Starts at 1.
     static var unlockedLevel: Int {
@@ -188,6 +194,27 @@ struct CampaignData {
             UserDefaults.standard.removeObject(forKey: starsKeyPrefix + String(level.id))
         }
         lastMapPanFraction = nil
+        // Fresh play-through: the final-win celebration + champion bonus
+        // re-trigger. Intro stays seen — no re-nag on reset.
+        UserDefaults.standard.removeObject(forKey: finishedKey)
+    }
+
+    /// Intro prologue state (auto-played from CAMPAIGN until seen).
+    static var hasSeenIntro: Bool {
+        UserDefaults.standard.bool(forKey: introSeenKey)
+    }
+
+    static func markIntroSeen() {
+        UserDefaults.standard.set(true, forKey: introSeenKey)
+    }
+
+    /// Full-campaign completion (first final-level clear).
+    static var didFinishCampaign: Bool {
+        UserDefaults.standard.bool(forKey: finishedKey)
+    }
+
+    static func markCampaignFinished() {
+        UserDefaults.standard.set(true, forKey: finishedKey)
     }
 }
 

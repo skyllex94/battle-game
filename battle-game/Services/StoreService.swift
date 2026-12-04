@@ -52,7 +52,8 @@ final class StoreService: ObservableObject {
     @Published private(set) var purchasingProductID: String?
     @Published var lastError: String?
     /// Set briefly after a grant so the shop can flash confirmation.
-    @Published private(set) var lastGrant: (productID: String, amount: Int)?
+    /// `bonus` is the daily-deal extra (0 when the pack isn't the deal).
+    @Published private(set) var lastGrant: (productID: String, amount: Int, bonus: Int)?
 
     private var updateListener: Task<Void, Never>?
     private var started = false
@@ -139,14 +140,22 @@ final class StoreService: ObservableObject {
                 await transaction.finish()
             }
             lastError = "Purchase couldn't be verified. Contact support if charged."
+                Haptics.purchaseFailed()
         case .verified(let transaction):
             let granted = Self.diamonds(for: transaction.productID)
             if granted > 0 {
-                WalletStore.shared.earn(granted)
-                lastGrant = (transaction.productID, granted)
-                SoundEngine.shared.uiTap()
+                // Daily deal: buying today's featured pack adds the bonus
+                // automatically — one grant, one wallet credit.
+                let deal = DailyDealStore.deal(for: Date())
+                let bonus = transaction.productID == deal.productID
+                    ? granted * deal.bonusPercent / 100 : 0
+                WalletStore.shared.earn(granted + bonus)
+                lastGrant = (transaction.productID, granted + bonus, bonus)
+                SoundEngine.shared.pickup()
+                Haptics.purchaseSuccess()
             } else {
                 lastError = "Unknown product: \(transaction.productID). Contact support."
+                Haptics.purchaseFailed()
             }
             await transaction.finish()
         }

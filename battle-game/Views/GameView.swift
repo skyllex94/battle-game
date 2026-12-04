@@ -78,6 +78,8 @@ struct GameView: View {
     /// Last victory's diamond split (shown on the win card).
     @State private var winClearDiamonds = 0
     @State private var winLeftoverDiamonds = 0
+    /// One-time champion bonus for the first final-level clear.
+    @State private var winChampionBonus = 0
     @State private var winWasRepeat = false
     /// Animated diamond count-up (flight starts when it lands).
     @State private var winDiamondsShown = 0
@@ -281,14 +283,26 @@ struct GameView: View {
                 Color.black.opacity(0.55)
                     .ignoresSafeArea()
                 VStack(spacing: 10) {
-                    Text("VICTORY")
-                        .font(.system(size: 26, weight: .black, design: .monospaced))
-                        .tracking(6)
-                        .foregroundStyle(.yellow)
-                    Text(level.name.uppercased())
-                        .font(.system(size: 11, weight: .bold, design: .monospaced))
-                        .tracking(3)
-                        .foregroundStyle(.white.opacity(0.7))
+                    if isFinalWin {
+                        Text("EMRA IS OURS")
+                            .font(.system(size: 26, weight: .black, design: .monospaced))
+                            .tracking(4)
+                            .foregroundStyle(.yellow)
+                            .shadow(color: .yellow.opacity(0.6), radius: 12)
+                        Text("THE FINAL HQ HAS FALLEN — ALL \(CampaignData.levels.count) REGIONS TAKEN")
+                            .font(.system(size: 10, weight: .black, design: .monospaced))
+                            .tracking(2)
+                            .foregroundStyle(.cyan)
+                    } else {
+                        Text("VICTORY")
+                            .font(.system(size: 26, weight: .black, design: .monospaced))
+                            .tracking(6)
+                            .foregroundStyle(.yellow)
+                        Text(level.name.uppercased())
+                            .font(.system(size: 11, weight: .bold, design: .monospaced))
+                            .tracking(3)
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
                     HStack(spacing: 6) {
                         Rectangle().fill(.yellow.opacity(0.6)).frame(width: 52, height: 2)
                         Rectangle().fill(.yellow).frame(width: 8, height: 8)
@@ -331,6 +345,12 @@ struct GameView: View {
                         .font(.system(size: 10, weight: .bold, design: .monospaced))
                         .tracking(2)
                         .foregroundStyle(.white.opacity(0.5))
+                    if winChampionBonus > 0 {
+                        Text("★ CHAMPION BONUS +\(winChampionBonus) ◆")
+                            .font(.system(size: 11, weight: .black, design: .monospaced))
+                            .tracking(2)
+                            .foregroundStyle(.yellow)
+                    }
                     PixelMenuButton(title: "Play Again", style: .ghost) {
                         SoundEngine.shared.uiTap()
                         resetWinState()
@@ -352,8 +372,19 @@ struct GameView: View {
                         }
                         .disabled(!winFlyDone)
                         .opacity(winFlyDone ? 1 : 0.4)
+                    } else if isFinalWin {
+                        // Campaign finale: the ending plays from here, then
+                        // lands back on the map. Pause-menu Map stays as the
+                        // quiet exit for players who skip the scene.
+                        PixelMenuButton(title: "Watch Ending", style: .primary) {
+                            SoundEngine.shared.uiTap()
+                            path.append(Route.ending)
+                        }
+                        .disabled(!winFlyDone)
+                        .opacity(winFlyDone ? 1 : 0.4)
                     } else {
-                        // Final level: Continue heads back to the map.
+                        // Playground (no next, no finale): Continue heads
+                        // back to the map.
                         PixelMenuButton(title: "Continue", style: .primary) {
                             SoundEngine.shared.uiTap()
                             popToMap()
@@ -873,9 +904,18 @@ struct GameView: View {
                         winClearDiamonds = Economy.clearReward(levelId: level.id, stars: winStars,
                                                               isRepeat: winWasRepeat)
                         winLeftoverDiamonds = Economy.leftoverReward(gold: minimap.money)
+                        // First final-level clear: champion bonus + campaign
+                        // completion flag (drives the victory card + ending).
+                        // Repeat clears of the finale pay the normal split.
+                        if nextLevel == nil, !winWasRepeat {
+                            winChampionBonus = 1000
+                            CampaignData.markCampaignFinished()
+                        } else {
+                            winChampionBonus = 0
+                        }
                         CampaignData.awardStars(winStars, for: level.id)
                         resetWinState()
-                        startDiamondCountUp(total: winClearDiamonds + winLeftoverDiamonds)
+                        startDiamondCountUp(total: winClearDiamonds + winLeftoverDiamonds + winChampionBonus)
                     }
                     SoundEngine.shared.stopAllBattleAudio()
                     SoundEngine.shared.victory()
@@ -964,6 +1004,12 @@ struct GameView: View {
     /// Next campaign level, if any (Continue hides on the final level).
     private var nextLevel: LevelDef? {
         CampaignData.levels.first(where: { $0.id == level.id + 1 })
+    }
+
+    /// True campaign finale (never the playground): drives the victory
+    /// styling, the one-time champion bonus, and the WATCH ENDING button.
+    private var isFinalWin: Bool {
+        level.id != Balance.playgroundLevelId && nextLevel == nil
     }
 
     /// Continue: pops the finished battle + its deployment screen + the

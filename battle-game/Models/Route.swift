@@ -8,6 +8,10 @@ enum Route: Hashable {
     case map
     case cutscene
     case endscene
+    /// Auto-played prologue on first CAMPAIGN entry (then → map).
+    case intro
+    /// Final-victory ending played from the last win card (then → map).
+    case ending
     case settings
     case about
     case shop

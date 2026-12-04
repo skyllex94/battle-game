@@ -72,8 +72,7 @@ struct LevelMapView: View {
                         .frame(width: fullW * CGFloat(EmraMap.pages), height: fullH)
                         ForEach(CampaignData.levels) { level in
                             EmraNodeView(level: level, path: $path)
-                                .position(x: EmraMap.worldX(level.id) * fullW,
-                                          y: EmraMap.nodeY(level.id) * fullH)
+                                .position(EmraMap.nodePoint(level.id, fullW: fullW, fullH: fullH))
                         }
                     }
                     .frame(width: fullW * CGFloat(EmraMap.pages), height: fullH,

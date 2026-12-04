@@ -16,8 +16,10 @@ struct EnemyLibraryView: View {
     var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width > 700
+            // Same 2-up dossier rhythm as the army library — the wider
+            // cards read better than a cramped 3-up grid.
             let columns = Array(repeating: GridItem(.flexible(), spacing: 10),
-                                count: wide ? 3 : 2)
+                                count: wide ? 2 : 1)
             ZStack {
                 Color.black.ignoresSafeArea(edges: .all)
                 Group {
@@ -120,20 +122,35 @@ private struct EnemyDossierCard: View {
         HStack(spacing: 10) {
             portrait
             VStack(alignment: .leading, spacing: 4) {
-                Text(kind.displayName.uppercased())
-                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                    .tracking(1)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(kind.threatBlurb)
-                    .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                HStack(spacing: 5) {
-                    miniStat("HP", Int(kind.baseHP.rounded()))
-                    miniStat("SPD", Int(kind.moveSpeed.rounded()))
-                    miniStat("DMG", Int(kind.attackDamage.rounded()))
+                if seen {
+                    Text(kind.displayName.uppercased())
+                        .font(.system(size: 13, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(kind.threatBlurb)
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                    HStack(spacing: 5) {
+                        miniStat("HP", Int(kind.baseHP.rounded()))
+                        miniStat("SPD", Int(kind.moveSpeed.rounded()))
+                        miniStat("DMG", Int(kind.attackDamage.rounded()))
+                    }
+                } else {
+                    // Unencountered: sealed dossier — name, intel and stats
+                    // stay hidden until the unit debuts. No placeholder
+                    // glyphs, just the lock and the debut level.
+                    Text("UNKNOWN HOSTILE")
+                        .font(.system(size: 13, weight: .black, design: .monospaced))
+                        .tracking(2)
+                        .foregroundStyle(.white.opacity(0.35))
+                        .lineLimit(1)
+                    Text("NO FIELD DATA — FIRST CONTACT PENDING")
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.3))
+                        .lineLimit(2)
                 }
                 HStack(spacing: 5) {
                     Rectangle()
@@ -155,11 +172,14 @@ private struct EnemyDossierCard: View {
         .clipShape(ShopPixelShape(cut: 8))
         .overlay(ShopPixelShape(cut: 8).stroke(.red.opacity(seen ? 0.45 : 0.2),
                                               lineWidth: 2))
+        .opacity(seen ? 1 : 0.55)
+        .saturation(seen ? 1 : 0)
     }
 
     private var portrait: some View {
         ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [.red.opacity(0.16), .black.opacity(0.6)],
+            LinearGradient(colors: [.red.opacity(seen ? 0.16 : 0.05),
+                                    .black.opacity(0.6)],
                            startPoint: .top, endPoint: .bottom)
             // Enemy art is authored facing +x; the battle mirrors every
             // hostile to march left toward the player. Flip the dossier
@@ -171,6 +191,15 @@ private struct EnemyDossierCard: View {
                 .scaleEffect(x: -1, y: 1)
                 .frame(width: 92, height: 64)
                 .padding(4)
+                .saturation(seen ? 1 : 0)
+                .opacity(seen ? 1 : 0.3)
+            if !seen {
+                Color.black.opacity(0.45)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             Text("LVL \(kind.unlockLevel)")
                 .font(.system(size: 7, weight: .black, design: .monospaced))
                 .tracking(1)

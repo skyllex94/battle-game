@@ -9,6 +9,12 @@ import SwiftUI
 struct EndCutsceneView: View {
     @Environment(\.dismiss) private var dismiss
 
+    /// Guided-flow exit. When set (Route.ending from the final win
+    /// card), SKIP / the end card pop all the way back to the map
+    /// instead of landing on the spent win card. MENU dismisses
+    /// back to the win card so the ending stays re-watchable.
+    var onFinish: (() -> Void)? = nil
+
     private static let typeSpeed = 0.028
 
     private let scenes: [EndScene] = [
@@ -144,7 +150,7 @@ struct EndCutsceneView: View {
     private var skipButton: some View {
         Button {
             SoundEngine.shared.uiTap()
-            dismiss()
+            exitToMap()
         } label: {
             Text("SKIP ▸▸")
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
@@ -213,7 +219,7 @@ struct EndCutsceneView: View {
                     }
                     Button {
                         SoundEngine.shared.uiTap()
-                        dismiss()
+                        exitToMap()
                     } label: {
                         Text("MENU ▸")
                             .font(.system(size: 12, weight: .black, design: .monospaced))
@@ -301,6 +307,16 @@ struct EndCutsceneView: View {
         sceneStart = Date().timeIntervalSinceReferenceDate
         fadeBlack = 1
         withAnimation(.easeOut(duration: 1.2)) { fadeBlack = 0 }
+    }
+
+    /// Guided-flow exit: pop to the map when wired (Route.ending),
+    /// plain-dismiss on manual replay.
+    private func exitToMap() {
+        if let onFinish {
+            onFinish()
+        } else {
+            dismiss()
+        }
     }
 }
 

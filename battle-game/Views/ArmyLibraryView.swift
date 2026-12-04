@@ -120,30 +120,46 @@ private struct ArmyDossierCard: View {
         HStack(spacing: 10) {
             portrait
             VStack(alignment: .leading, spacing: 4) {
-                Text(kind.name.uppercased())
-                    .font(.system(size: 13, weight: .black, design: .monospaced))
-                    .tracking(1)
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                Text(kind.blurb)
-                    .font(.system(size: 9, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.85)
-                HStack(spacing: 5) {
-                    miniStat("HP", Int(kind.hp.rounded()))
-                    miniStat("SPD", Int(kind.speed.rounded()))
-                    miniStat("DMG", Int(kind.damage.rounded()))
+                if ready {
+                    Text(kind.name.uppercased())
+                        .font(.system(size: 13, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text(kind.blurb)
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
+                    HStack(spacing: 5) {
+                        miniStat("HP", Int(kind.hp.rounded()))
+                        miniStat("SPD", Int(kind.speed.rounded()))
+                        miniStat("DMG", Int(kind.damage.rounded()))
+                    }
+                } else {
+                    // Classified: no name, no stats, no costs — locked
+                    // units stay sealed until uncovered in the campaign.
+                    Text("CLASSIFIED")
+                        .font(.system(size: 13, weight: .black, design: .monospaced))
+                        .tracking(2)
+                        .foregroundStyle(.white.opacity(0.35))
+                        .lineLimit(1)
+                    Text("INTEL SEALED — UNCOVER IN CAMPAIGN")
+                        .font(.system(size: 9, weight: .medium, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.3))
+                        .lineLimit(2)
                 }
                 HStack(spacing: 6) {
-                    Text("COST \(kind.cost)G")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(.yellow)
-                    Text("CD \(Int(kind.cooldown))s")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(.cyan)
+                    if ready {
+                        Text("COST \(kind.cost)G")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .tracking(1)
+                            .foregroundStyle(.yellow)
+                        Text("CD \(Int(kind.cooldown))s")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .tracking(1)
+                            .foregroundStyle(.cyan)
+                    }
                     Spacer(minLength: 2)
                     Rectangle()
                         .fill(ready ? Color.green : Color.yellow)
@@ -164,11 +180,14 @@ private struct ArmyDossierCard: View {
         .clipShape(ShopPixelShape(cut: 8))
         .overlay(ShopPixelShape(cut: 8).stroke(.cyan.opacity(ready ? 0.45 : 0.2),
                                               lineWidth: 2))
+        .opacity(ready ? 1 : 0.55)
+        .saturation(ready ? 1 : 0)
     }
 
     private var portrait: some View {
         ZStack(alignment: .topLeading) {
-            LinearGradient(colors: [.cyan.opacity(0.16), .black.opacity(0.6)],
+            LinearGradient(colors: [.cyan.opacity(ready ? 0.16 : 0.05),
+                                    .black.opacity(0.6)],
                            startPoint: .top, endPoint: .bottom)
             Image(uiImage: UnitPixelArt.portraitImage(for: kind.pixelKind))
                 .interpolation(.none)
@@ -176,6 +195,15 @@ private struct ArmyDossierCard: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: 92, height: 64)
                 .padding(4)
+                .saturation(ready ? 1 : 0)
+                .opacity(ready ? 1 : 0.3)
+            if !ready {
+                Color.black.opacity(0.45)
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
             Text("LVL \(kind.unlockLevel)")
                 .font(.system(size: 7, weight: .black, design: .monospaced))
                 .tracking(1)

@@ -496,12 +496,15 @@ private struct PrepIntelCard: View {
         }
     }
 
-    private var kinds: [(UnitPixelArt.Kind, Bool)] {
+    /// Preview cells: pixel kind, mirror flag, and whether the unit is
+    /// uncovered yet. Locked cells render as sealed lock tiles — no art,
+    /// no stats, same as the sealed library dossiers.
+    private var kinds: [(pixel: UnitPixelArt.Kind, mirrored: Bool, uncovered: Bool)] {
         switch content {
         case .enemies:
-            return EnemyKind.allCases.map { ($0.pixelKind, true) }
+            return EnemyKind.allCases.map { ($0.pixelKind, true, $0.unlockLevel <= CampaignData.unlockedLevel) }
         case .army:
-            return ArmyKind.allCases.map { ($0.pixelKind, false) }
+            return ArmyKind.allCases.map { ($0.pixelKind, false, CampaignData.unlockedLevel >= $0.unlockLevel) }
         }
     }
 
@@ -540,19 +543,35 @@ private struct PrepIntelCard: View {
 
                 LazyVGrid(columns: boxColumns, spacing: 4) {
                     ForEach(0..<count, id: \.self) { i in
-                        // Enemy art is authored facing +x; battle hostiles
-                        // march left, so mirror their previews to match.
-                        Image(uiImage: UnitPixelArt.portraitImage(for: kinds[i].0))
-                            .interpolation(.none)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .scaleEffect(x: kinds[i].1 ? -1 : 1, y: 1)
+                        if kinds[i].uncovered {
+                            // Enemy art is authored facing +x; battle hostiles
+                            // march left, so mirror their previews to match.
+                            Image(uiImage: UnitPixelArt.portraitImage(for: kinds[i].pixel))
+                                .interpolation(.none)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .scaleEffect(x: kinds[i].mirrored ? -1 : 1, y: 1)
+                                .padding(3)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                .aspectRatio(1, contentMode: .fit)
+                                .background(.black.opacity(0.55))
+                                .clipShape(ShopPixelShape(cut: 4))
+                                .overlay(ShopPixelShape(cut: 4).stroke(tint.opacity(0.5), lineWidth: 1.5))
+                        } else {
+                            // Sealed: lock tile, no art, no intel.
+                            ZStack {
+                                Color.black.opacity(0.7)
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.35))
+                            }
                             .padding(3)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .aspectRatio(1, contentMode: .fit)
                             .background(.black.opacity(0.55))
                             .clipShape(ShopPixelShape(cut: 4))
-                            .overlay(ShopPixelShape(cut: 4).stroke(tint.opacity(0.5), lineWidth: 1.5))
+                            .overlay(ShopPixelShape(cut: 4).stroke(tint.opacity(0.2), lineWidth: 1))
+                        }
                     }
                 }
             }

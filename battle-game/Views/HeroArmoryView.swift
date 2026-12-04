@@ -135,7 +135,8 @@ struct HeroArmoryView: View {
                 .padding(.top, tight ? 6 : 10)
                 .padding(.bottom, tight ? 8 : 12)
 
-                // Choosing screen slides over the bay.
+                // Choosing screen slides over the bay — full-bleed opaque
+                // deck, so the bay never shows through.
                 if showRoster {
                     RosterScreen(selectedId: selectedId,
                                  previewId: previewId,
@@ -146,6 +147,7 @@ struct HeroArmoryView: View {
                                      SoundEngine.shared.uiTap()
                                      withAnimation { showRoster = false }
                                  })
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .transition(.move(edge: .trailing))
                 }
 
@@ -272,9 +274,10 @@ struct HeroArmoryView: View {
     }
 
     /// Stage arrows: step through ALL heroes, locked included — locked
-    /// ones preview with full stats plus a buyout. Whatever unlocked hero
-    /// lands on screen IS deployed (no separate deploy step); locked
-    /// previews never touch the deployed hero.
+    /// ones preview veiled (gun-rack dim + lock) with full stats plus a
+    /// buyout. Whatever unlocked hero lands on screen IS deployed (no
+    /// separate deploy step); locked previews never touch the deployed
+    /// hero.
     private func stepPreview(_ dir: Int) -> () -> Void {
         {
             let all = HeroRoster.heroes
@@ -1210,8 +1213,24 @@ private struct ShowcaseColumn: View {
                     .aspectRatio(contentMode: .fit)
                     .frame(height: tight ? 92 : 128)
                     .shadow(color: .cyan.opacity(0.35), radius: 14)
-                    .saturation(locked ? 0.4 : 1)
-                    .opacity(locked ? 0.75 : 1)
+                    .saturation(locked ? 0 : 1)
+                    .opacity(locked ? 0.4 : 1)
+                // Gun-rack parity veil: locked showcase portraits read
+                // exactly like locked rack tiles (desat + dim + lock).
+                if locked {
+                    Color.black.opacity(0.45)
+                    VStack(spacing: 3) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(.white)
+                        Text(isPremium ? "PREMIUM" : "LVL \(hero.unlockLevel)")
+                            .font(.system(size: 8, weight: .black, design: .monospaced))
+                            .tracking(1)
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.cyan)
+                    }
+                }
                 HStack {
                     StageArrow(system: "chevron.left", action: onPrev)
                     Spacer()
@@ -1407,9 +1426,10 @@ private struct StageArrow: View {
 // MARK: - Choosing screen
 
 /// Full hero choosing screen: all twelve fighters as cards in a fixed
-/// grid (4 columns, no scrolling). Locked cards veil with their unlock
-/// level (or PREMIUM when milestone-free) plus a diamond buyout; the
-/// deployed card glows yellow. Back chevron returns to the bay.
+/// grid (4 columns). Locked cards veil with their unlock level (or
+/// PREMIUM when milestone-free) plus a diamond buyout; the deployed
+/// card glows yellow. Opaque choosing deck with its own animated
+/// backdrop — the bay never shows through. Back chevron returns.
 private struct RosterScreen: View {
     let selectedId: String
     let previewId: String
@@ -1425,46 +1445,82 @@ private struct RosterScreen: View {
         GridItem(.flexible(), spacing: 10),
     ]
 
+    private var readyCount: Int { HeroRoster.unlockedHeroes.count }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Button(action: onBack) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "chevron.left")
-                            .font(.system(size: 13, weight: .black))
-                        Text("HERO")
-                            .font(.system(size: 12, weight: .black, design: .monospaced))
-                            .tracking(2)
+        ZStack {
+            // Opaque deck: deep cryo gradient, live bay canvas, scrim,
+            // vignette. Every layer sits on an opaque base, so nothing
+            // behind ever bleeds through.
+            LinearGradient(colors: [Color(red: 0.02, green: 0.10, blue: 0.12),
+                                    Color(red: 0.01, green: 0.04, blue: 0.06),
+                                    Color.black],
+                           startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea()
+            TimelineView(.animation(minimumInterval: 1 / 10)) { tl in
+                Canvas { ctx, size in
+                    HeroBayBackdrop.draw(ctx: &ctx, size: size,
+                                         t: tl.date.timeIntervalSinceReferenceDate)
+                }
+            }
+            .ignoresSafeArea()
+            .opacity(0.85)
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+            RadialGradient(colors: [.clear, .black.opacity(0.55)],
+                           center: .center, startRadius: 120, endRadius: 500)
+                .ignoresSafeArea()
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Button(action: onBack) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 13, weight: .black))
+                            Text("HERO")
+                                .font(.system(size: 12, weight: .black, design: .monospaced))
+                                .tracking(2)
+                        }
+                        .foregroundStyle(.cyan)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.black.opacity(0.6))
+                        .clipShape(ShopPixelShape(cut: 5))
+                        .overlay(ShopPixelShape(cut: 5).stroke(.cyan.opacity(0.5), lineWidth: 2))
                     }
-                    .foregroundStyle(.cyan)
-                    .padding(.horizontal, 12).padding(.vertical, 7)
-                    .background(.black.opacity(0.6))
-                    .clipShape(ShopPixelShape(cut: 5))
-                    .overlay(ShopPixelShape(cut: 5).stroke(.cyan.opacity(0.5), lineWidth: 2))
+                    Spacer()
+                    Text("CHOOSE YOUR FIGHTER")
+                        .font(.system(size: 11, weight: .black, design: .monospaced))
+                        .tracking(2)
+                        .foregroundStyle(.white.opacity(0.6))
+                    Spacer()
+                    Text("\(readyCount)/\(HeroRoster.heroes.count) READY")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.cyan)
+                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .background(.black.opacity(0.6))
+                        .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
                 }
-                Spacer()
-                Text("CHOOSE YOUR FIGHTER")
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
-                    .tracking(2)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(HeroRoster.heroes) { hero in
-                    RosterMiniCard(hero: hero,
-                                   isActive: hero.id == selectedId,
-                                   isPreview: hero.id == previewId,
-                                   denied: deniedId == hero.id,
-                                   tight: false,
-                                   onBuy: onBuy)
-                        .onTapGesture { onPick(hero) }
+                ScrollView(.vertical, showsIndicators: false) {
+                    LazyVGrid(columns: columns, spacing: 10) {
+                        ForEach(HeroRoster.heroes) { hero in
+                            RosterMiniCard(hero: hero,
+                                           isActive: hero.id == selectedId,
+                                           isPreview: hero.id == previewId,
+                                           denied: deniedId == hero.id,
+                                           tight: false,
+                                           onBuy: onBuy)
+                                .onTapGesture { onPick(hero) }
+                        }
+                    }
+                    .padding(.bottom, 4)
                 }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 20)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
         }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 12)
-        .background(.black.opacity(0.45))
     }
 }
 

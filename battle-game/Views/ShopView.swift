@@ -5,26 +5,43 @@ import SwiftUI
 /// dark command panels, chamfered corners, monospaced labels.
 /// Prices always come from StoreKit (`product.displayPrice`) —
 /// never hardcoded. Diamond amounts come from `StoreService`.
+/// Today's daily-deal pack shows a countdown + DEAL badge and
+/// grants its bonus automatically on purchase.
 struct ShopView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @ObservedObject private var store = StoreService.shared
     @ObservedObject private var wallet = WalletStore.shared
+    @ObservedObject private var deals = DailyDealStore.shared
     @State private var showGrant = false
+    @State private var pressedID: String?
+    @State private var showRestoreInfo = false
+
+    /// Swap these for hosted URLs when the studio site exists.
+    /// Terms defaults to Apple's Standard EULA (correct when the app
+    /// uses no custom EULA); Support matches AboutView's address.
+    private let termsURL = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
+    private var supportURL: URL {
+        var c = URLComponents(string: "mailto:zionstudiosapps@gmail.com")!
+        c.queryItems = [URLQueryItem(name: "subject", value: "Diamond Shop Support")]
+        return c.url!
+    }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 LinearGradient(colors: [Color(red: 0.05, green: 0.06, blue: 0.10),
                                         Color.black],
-                               startPoint: .top, endPoint: .bottom)
+                               startPoint: .leading, endPoint: .trailing)
                     .ignoresSafeArea()
                 VStack(spacing: 10) {
                     header
+                    dealBanner
                     if let error = store.lastError {
                         errorBanner(error)
                     }
                     if store.isLoading && store.products.isEmpty {
-                        loadingView
+                        skeletonGrid(wide: geo.size.width > 700)
                     } else if store.products.isEmpty {
                         emptyView
                     } else {
@@ -37,24 +54,26 @@ struct ShopView: View {
                 .padding(.bottom, 16)
                 // Grant confirmation overlay.
                 if showGrant, let grant = store.lastGrant {
-                    grantOverlay(grant.amount)
+                    grantOverlay(amount: grant.amount, bonus: grant.bonus)
                 }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .task {
+            deals.refresh()
             if store.products.isEmpty {
                 await store.fetchProducts()
             }
         }
         .onChange(of: store.lastGrant?.productID) { _ in
             guard store.lastGrant != nil else { return }
-            withAnimation { showGrant = true }
-            SoundEngine.shared.uiTap()
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.7)) {
+                showGrant = true
+            }
             Task {
-                try? await Task.sleep(nanoseconds: 1_600_000_000)
-                withAnimation { showGrant = false }
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                withAnimation(.easeOut(duration: 0.25)) { showGrant = false }
                 store.clearGrant()
             }
         }
@@ -65,6 +84,7 @@ struct ShopView: View {
     private var header: some View {
         HStack(spacing: 8) {
             Button {
+                Haptics.shopTap()
                 SoundEngine.shared.uiTap()
                 dismiss()
             } label: {
@@ -98,6 +118,42 @@ struct ShopView: View {
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(.black.opacity(0.6))
             .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
+            .animation(.spring(response: 0.35), value: wallet.diamonds)
+        }
+    }
+
+    // MARK: - Daily deal banner (live countdown)
+
+    private var dealBanner: some View {
+        TimelineView(.animation(minimumInterval: 1.0)) { timeline in
+            let secs = DailyDealStore.secondsUntilMidnight(now: timeline.date)
+            HStack(spacing: 8) {
+                Text("◈")
+                    .font(.system(size: 12, weight: .black))
+                    .foregroundStyle(.yellow)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("DAILY DEAL • \(deals.today.baseDiamonds) PACK +\(deals.today.bonusPercent)% BONUS")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.yellow)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    Text("ENDS IN \(DailyDealStore.countdownString(seconds: secs))")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                Spacer()
+                Text("◆\(deals.today.totalDiamonds)")
+                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.yellow)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .background(.yellow.opacity(0.12))
+            .overlay(Rectangle().stroke(.yellow.opacity(0.5), lineWidth: 1.5))
         }
     }
 
@@ -111,6 +167,7 @@ struct ShopView: View {
                 .minimumScaleFactor(0.8)
             Spacer()
             Button("RETRY") {
+                Haptics.shopTap()
                 SoundEngine.shared.uiTap()
                 store.lastError = nil
                 Task { await store.fetchProducts() }
@@ -125,16 +182,30 @@ struct ShopView: View {
         .overlay(Rectangle().stroke(.red.opacity(0.5), lineWidth: 1))
     }
 
-    private var loadingView: some View {
-        VStack(spacing: 8) {
-            ProgressView()
-                .tint(.cyan)
-            Text("LOADING PRICES…")
-                .font(.system(size: 11, weight: .black, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(.white.opacity(0.6))
+    // MARK: - Loading / empty
+
+    private func skeletonGrid(wide: Bool) -> some View {
+        LazyVGrid(columns: wide
+                  ? [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+                  : [GridItem(.flexible())],
+                  spacing: 12) {
+            ForEach(0..<4, id: \.self) { _ in
+                HStack(spacing: 12) {
+                    Rectangle()
+                        .fill(.white.opacity(0.08))
+                        .frame(width: 64, height: 64)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Rectangle().fill(.white.opacity(0.10))
+                            .frame(height: 14)
+                        Rectangle().fill(.white.opacity(0.07))
+                            .frame(height: 32)
+                    }
+                }
+                .padding(12)
+                .background(.black.opacity(0.62))
+                .redacted(reason: .placeholder)
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var emptyView: some View {
@@ -151,6 +222,7 @@ struct ShopView: View {
                 .foregroundStyle(.white.opacity(0.55))
                 .multilineTextAlignment(.center)
             Button("RETRY") {
+                Haptics.shopTap()
                 SoundEngine.shared.uiTap()
                 Task { await store.fetchProducts() }
             }
@@ -172,11 +244,20 @@ struct ShopView: View {
                       : [GridItem(.flexible())],
                       spacing: 12) {
                 ForEach(store.products, id: \.id) { product in
+                    let deal = deals.today
                     PackCard(product: product,
+                             isDeal: product.id == deal.productID,
+                             dealBonus: deal.bonusPercent,
                              isBuying: store.purchasingProductID == product.id,
-                             buyDisabled: store.purchasingProductID != nil) {
+                             buyDisabled: store.purchasingProductID != nil,
+                             pressed: pressedID == product.id) {
+                        Haptics.shopTap()
                         SoundEngine.shared.uiTap()
-                        Task { await store.purchase(product) }
+                        pressedID = product.id
+                        Task {
+                            await store.purchase(product)
+                            pressedID = nil
+                        }
                     }
                 }
             }
@@ -185,22 +266,66 @@ struct ShopView: View {
     }
 
     private var footer: some View {
-        Text("CONSUMABLE • NO ADS • SECURED BY THE APP STORE")
-            .font(.system(size: 8, weight: .bold, design: .monospaced))
-            .tracking(1.2)
-            .foregroundStyle(.white.opacity(0.35))
+        VStack(spacing: 6) {
+            Text("CONSUMABLE • NO ADS • SECURED BY THE APP STORE")
+                .font(.system(size: 8, weight: .bold, design: .monospaced))
+                .tracking(1.2)
+                .foregroundStyle(.white.opacity(0.35))
+            Text("PAYMENTS PROCESSED BY APPLE • PRICES INCLUDE TAX WHERE APPLICABLE")
+                .font(.system(size: 7, weight: .bold, design: .monospaced))
+                .tracking(1)
+                .foregroundStyle(.white.opacity(0.25))
+            // Trust / App Review row: EULA, support contact, and the
+            // consumables restore note (consumables can't be restored —
+            // say so upfront instead of failing review on it).
+            HStack(spacing: 16) {
+                trustLink("TERMS") { openURL(termsURL) }
+                trustLink("SUPPORT") { openURL(supportURL) }
+                trustLink("RESTORE") { showRestoreInfo = true }
+            }
+        }
+        .alert("About restores", isPresented: $showRestoreInfo) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Diamonds are consumable: they are spent in-game and can't be restored. Unfinished purchases complete automatically — just reopen the shop while online. Charged but missing diamonds? Contact support with your receipt.")
+        }
     }
 
-    private func grantOverlay(_ amount: Int) -> some View {
+    private func trustLink(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: {
+            Haptics.shopTap()
+            SoundEngine.shared.uiTap()
+            action()
+        }) {
+            Text(title)
+                .font(.system(size: 9, weight: .black, design: .monospaced))
+                .tracking(1.5)
+                .underline()
+                .foregroundStyle(.cyan.opacity(0.7))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func grantOverlay(amount: Int, bonus: Int) -> some View {
         VStack(spacing: 8) {
             Text("◆")
                 .font(.system(size: 40))
                 .foregroundStyle(.cyan)
                 .shadow(color: .cyan, radius: 12)
+                .scaleEffect(showGrant ? 1 : 0.5)
             Text("+\(amount) DIAMONDS")
                 .font(.system(size: 18, weight: .black, design: .monospaced))
                 .tracking(2)
                 .foregroundStyle(.white)
+            if bonus > 0 {
+                Text("INCLUDES +\(bonus) DAILY DEAL BONUS")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .tracking(1.2)
+                    .foregroundStyle(.yellow)
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(.yellow.opacity(0.15))
+                    .overlay(Rectangle().stroke(.yellow.opacity(0.5), lineWidth: 1))
+            }
             Text("ADDED TO YOUR WALLET")
                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                 .tracking(1.5)
@@ -218,8 +343,11 @@ struct ShopView: View {
 
 private struct PackCard: View {
     let product: Product
+    let isDeal: Bool
+    let dealBonus: Int
     let isBuying: Bool
     let buyDisabled: Bool
+    let pressed: Bool
     let onBuy: () -> Void
 
     private var amount: Int { StoreService.diamonds(for: product.id) }
@@ -233,14 +361,18 @@ private struct PackCard: View {
             // Diamond emblem block.
             ZStack {
                 Rectangle()
-                    .fill(isWhale ? Color.yellow.opacity(0.15) : Color.cyan.opacity(0.10))
+                    .fill(isDeal ? Color.yellow.opacity(0.20)
+                          : isWhale ? Color.yellow.opacity(0.15)
+                          : Color.cyan.opacity(0.10))
                     .frame(width: 64, height: 64)
                     .overlay(Rectangle().stroke(
-                        isWhale ? .yellow.opacity(0.6) : .cyan.opacity(0.45), lineWidth: 1.5))
+                        isDeal ? .yellow : isWhale ? .yellow.opacity(0.6) : .cyan.opacity(0.45),
+                        lineWidth: isDeal ? 2 : 1.5))
+                    .scaleEffect(pressed ? 0.94 : 1.0)
                 VStack(spacing: 1) {
                     Text("◆")
                         .font(.system(size: 22, weight: .black))
-                        .foregroundStyle(isWhale ? .yellow : .cyan)
+                        .foregroundStyle(isDeal || isWhale ? .yellow : .cyan)
                     Text(compact(amount))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
                         .monospacedDigit()
@@ -253,7 +385,13 @@ private struct PackCard: View {
                         .font(.system(size: 13, weight: .black, design: .monospaced))
                         .tracking(1)
                         .foregroundStyle(.white)
-                    if let bonus {
+                    if isDeal {
+                        Text("DEAL +\(dealBonus)%")
+                            .font(.system(size: 9, weight: .black, design: .monospaced))
+                            .foregroundStyle(.black)
+                            .padding(.horizontal, 6).padding(.vertical, 2)
+                            .background(.yellow)
+                    } else if let bonus {
                         Text("+\(bonus)%")
                             .font(.system(size: 9, weight: .black, design: .monospaced))
                             .foregroundStyle(.black)
@@ -267,7 +405,12 @@ private struct PackCard: View {
                             .background(.white.opacity(0.10))
                     }
                 }
-                if isWhale {
+                if isDeal {
+                    Text("TODAY ONLY • \(amount + amount * dealBonus / 100) TOTAL")
+                        .font(.system(size: 8, weight: .black, design: .monospaced))
+                        .tracking(1.2)
+                        .foregroundStyle(.yellow.opacity(0.9))
+                } else if isWhale {
                     Text("BEST VALUE • WHALE PACK")
                         .font(.system(size: 8, weight: .black, design: .monospaced))
                         .tracking(1.2)
@@ -296,13 +439,17 @@ private struct PackCard: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(buyDisabled)
+                .scaleEffect(pressed ? 0.96 : 1.0)
+                .animation(.spring(response: 0.25), value: pressed)
+                .accessibilityLabel("Buy \(amount) diamonds for \(product.displayPrice)")
             }
         }
         .padding(12)
         .background(.black.opacity(0.62))
         .clipShape(DiamondShopPixelShape(cut: 8))
         .overlay(DiamondShopPixelShape(cut: 8).stroke(
-            isWhale ? .yellow.opacity(0.45) : .cyan.opacity(0.30), lineWidth: 2))
+            isDeal ? .yellow : isWhale ? .yellow.opacity(0.45) : .cyan.opacity(0.30),
+            lineWidth: isDeal ? 2.5 : 2))
     }
 
     private func compact(_ n: Int) -> String {

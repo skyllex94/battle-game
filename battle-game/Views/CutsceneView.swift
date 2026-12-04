@@ -12,6 +12,15 @@ import SwiftUI
 struct CutsceneView: View {
     @Environment(\.dismiss) private var dismiss
 
+    /// Guided-flow exit. When set (Route.intro), SKIP / MENU / the end
+    /// card hand control back instead of plain-dismissing: `goToMap`
+    /// is true for SKIP + finish (continue into the campaign), false
+    /// for MENU (bail out). Parent marks the intro seen either way.
+    var onFinish: ((Bool) -> Void)? = nil
+    /// End-card primary label. Intro flow says BEGIN; manual replay
+    /// keeps MENU.
+    var ctaLabel: String = "MENU ▸"
+
     private static let typeSpeed = 0.028
     /// One-shot flyby duration: ship crosses left → right, then stays gone.
     private static let flybyDuration = 20.0
@@ -192,7 +201,7 @@ struct CutsceneView: View {
         HStack(spacing: 10) {
             Button {
                 SoundEngine.shared.uiTap()
-                dismiss()
+                exit(goToMap: false)
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
@@ -216,7 +225,7 @@ struct CutsceneView: View {
     private var skipButton: some View {
         Button {
             SoundEngine.shared.uiTap()
-            dismiss()
+            exit(goToMap: true)
         } label: {
             Text("SKIP ▸▸")
                 .font(.system(size: 9, weight: .bold, design: .monospaced))
@@ -287,9 +296,9 @@ struct CutsceneView: View {
                     }
                     Button {
                         SoundEngine.shared.uiTap()
-                        dismiss()
+                        exit(goToMap: true)
                     } label: {
-                        Text("MENU ▸")
+                        Text(ctaLabel)
                             .font(.system(size: 12, weight: .black, design: .monospaced))
                             .tracking(1.5)
                             .foregroundStyle(.black)
@@ -369,7 +378,13 @@ struct CutsceneView: View {
             }
             return
         }
-        withAnimation(.easeIn(duration: 0.4)) { finished = true }
+        // Final beat: guided flow (Route.intro) goes straight to the map —
+        // no interstitial card. Manual replay keeps the end card.
+        if onFinish != nil {
+            exit(goToMap: true)
+        } else {
+            withAnimation(.easeIn(duration: 0.4)) { finished = true }
+        }
     }
 
     private func replay() {
@@ -379,6 +394,16 @@ struct CutsceneView: View {
         sceneStart = Date().timeIntervalSinceReferenceDate
         fadeBlack = 1
         withAnimation(.easeOut(duration: 1.2)) { fadeBlack = 0 }
+    }
+
+    /// Guided-flow exit: hand control to the parent when wired
+    /// (Route.intro), plain-dismiss on manual replay.
+    private func exit(goToMap: Bool) {
+        if let onFinish {
+            onFinish(goToMap)
+        } else {
+            dismiss()
+        }
     }
 }
 

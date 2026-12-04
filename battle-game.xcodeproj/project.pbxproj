@@ -6,10 +6,6 @@
 	objectVersion = 77;
 	objects = {
 
-/* Begin PBXBuildFile section */
-		E8C4EAC030C205D8007E5785 /* Product.storekit in Resources */ = {isa = PBXBuildFile; fileRef = E8C4EABF30C205D8007E5785 /* Product.storekit */; };
-/* End PBXBuildFile section */
-
 /* Begin PBXContainerItemProxy section */
 		E8B78C2A3056C50F009E8A72 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;

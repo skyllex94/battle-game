@@ -11,6 +11,8 @@ struct MainMenuView: View {
     /// Continue swaps the finished battle for the next briefing, so BACK
     /// from a briefing always lands on the map.
     @State private var path = NavigationPath()
+    /// Daily-deal popup: delayed once-per-day overlay above the menu.
+    @State private var showDealPopup = false
 
     // One shared scene so the battlefield doesn't restart on redraw.
     private static let battleScene: MainMenuBattleScene = {
@@ -96,7 +98,13 @@ struct MainMenuView: View {
                             Spacer()
                             Button {
                                 SoundEngine.shared.uiTap()
-                                path.append(Route.map)
+                                // First CAMPAIGN entry auto-plays the prologue;
+                                // afterwards it goes straight to the map.
+                                if CampaignData.hasSeenIntro {
+                                    path.append(Route.map)
+                                } else {
+                                    path.append(Route.intro)
+                                }
                             } label: {
                                 PixelCommandButton(title: "CAMPAIGN", systemIcon: "flag.fill",
                                                    style: .war)
@@ -105,8 +113,20 @@ struct MainMenuView: View {
                                 SoundEngine.shared.uiTap()
                                 path.append(Route.shop)
                             } label: {
-                                PixelCommandButton(title: "SHOP", systemIcon: "diamond.fill",
-                                                   style: .ghost)
+                                ZStack(alignment: .topTrailing) {
+                                    PixelCommandButton(title: "SHOP", systemIcon: "diamond.fill",
+                                                       style: .ghost)
+                                    // Persistent deal badge — mirrors the
+                                    // daily-deal popup so the offer survives
+                                    // dismissal and stays visible in-shop too.
+                                    Text("DEAL")
+                                        .font(.system(size: 8, weight: .black, design: .monospaced))
+                                        .tracking(1)
+                                        .foregroundStyle(.black)
+                                        .padding(.horizontal, 6).padding(.vertical, 2)
+                                        .background(.yellow)
+                                        .offset(x: 6, y: -8)
+                                }
                             }
                             Button {
                                 SoundEngine.shared.uiTap()
@@ -159,14 +179,59 @@ struct MainMenuView: View {
                     _ = ImportedArt.uiImage(named: "MapBG")
                 }.value
             }
+            .onAppear {
+                // Delayed once-daily deal popup: lets the menu settle
+                // first (~1.2s) instead of slamming on launch frame.
+                DailyDealStore.shared.refresh()
+                Task {
+                    try? await Task.sleep(nanoseconds: 1_200_000_000)
+                    if DailyDealStore.shared.shouldShowPopup {
+                        Haptics.shopTap()
+                        withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
+                            showDealPopup = true
+                        }
+                    }
+                }
+            }
+            .overlay {
+                if showDealPopup {
+                    DailyDealPopup(
+                        onViewDeal: {
+                            showDealPopup = false
+                            path.append(Route.shop)
+                        },
+                        onLater: { showDealPopup = false }
+                    )
+                    .transition(.scale.combined(with: .opacity))
+                    .zIndex(10)
+                }
+            }
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .map:
                     LevelMapView(path: $path)
                 case .cutscene:
                     CutsceneView()
+                case .intro:
+                    // Guided prologue: SKIP / final line lands on the map,
+                    // MENU bails out. Seen either way — no re-nag.
+                    CutsceneView(
+                        onFinish: { goToMap in
+                            CampaignData.markIntroSeen()
+                            if !path.isEmpty { path.removeLast() }
+                            if goToMap { path.append(Route.map) }
+                        }
+                    )
                 case .endscene:
                     EndCutsceneView()
+                case .ending:
+                    // Final-victory ending: SKIP / finish pops the spent
+                    // battle back to the map.
+                    EndCutsceneView(onFinish: {
+                        var p = path
+                        while p.count > 1 { p.removeLast() }
+                        path = p
+                    })
                 case .settings:
                     SettingsView()
                 case .about:

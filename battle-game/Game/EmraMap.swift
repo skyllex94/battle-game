@@ -266,6 +266,17 @@ enum EmraMap {
         (Int(worldX(id) * Double(pageCols)), Int(nodeY(id) * Double(rows)))
     }
 
+    /// Node center in points for a given render size. The canvas node art
+    /// is drawn from `nodeCell` with symmetric spans, so its visual center
+    /// is the middle of that cell — overlays MUST use this (not the raw
+    /// float `worldX`/`nodeY`, which floors up to a cell away) or the
+    /// beacon visibly drifts left/up of the diamond, worse on wide screens.
+    static func nodePoint(_ id: Int, fullW: CGFloat, fullH: CGFloat) -> CGPoint {
+        let n = nodeCell(id)
+        return CGPoint(x: (CGFloat(n.x) + 0.5) * fullW / CGFloat(pageCols),
+                       y: (CGFloat(n.y) + 0.5) * fullH / CGFloat(rows))
+    }
+
     private static func nearNode(_ x: Int, _ y: Int, _ mx: Int = 9, _ my: Int = 5) -> Bool {
         for id in 1...CampaignData.levels.count {
             let n = nodeCell(id)

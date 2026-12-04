@@ -1195,6 +1195,29 @@ enum Haptics {
         }
     }
 
+    /// Shop: purchase succeeded — light tap + success notification.
+    static func purchaseSuccess() {
+        guard GameSettings.hapticsEnabled else { return }
+        impact(.medium)
+        dispatch {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+        }
+    }
+
+    /// Shop: purchase failed / unverified — single error notification.
+    static func purchaseFailed() {
+        guard GameSettings.hapticsEnabled else { return }
+        dispatch {
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
+    }
+
+    /// Shop: light selection tick for taps and deal popups.
+    static func shopTap() {
+        guard GameSettings.hapticsEnabled else { return }
+        impact(.light)
+    }
+
     private static func impact(_ style: UIImpactFeedbackGenerator.FeedbackStyle) {
         dispatch {
             let gen = UIImpactFeedbackGenerator(style: style)

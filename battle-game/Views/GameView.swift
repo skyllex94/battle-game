@@ -98,11 +98,8 @@ struct GameView: View {
     /// the battlefield settles, then rises.
     @State private var defeatDetectedAt: Date?
     @State private var showDefeat = false
-    /// One revive per run (ad or diamonds — player's choice, then gone).
+    /// One revive per run (diamonds; Retry/Map always available).
     @State private var revivedThisRun = false
-    /// Simulated-ad overlay while the stub ad "plays".
-    @State private var showAdOverlay = false
-    @State private var adProgress: Double = 0
     @ObservedObject private var wallet = WalletStore.shared
     /// Ordered level-entry intel queue: every debut on this level gets its
     /// own modal, shown one after another (tower/base/bomber structural
@@ -429,7 +426,7 @@ struct GameView: View {
                                 .opacity(0.25)
                         }
                     }
-                    // One revive per battle (ad or diamonds). Hidden once
+                    // One revive per battle (diamonds). Hidden once
                     // spent — or when the HQ itself is rubble (reviving the
                     // hero then would still be a defeat).
                     if !revivedThisRun, scene.playerBaseAlive {
@@ -438,10 +435,6 @@ struct GameView: View {
                             .tracking(2)
                             .foregroundStyle(.yellow)
                             .padding(.top, 2)
-                        PixelMenuButton(title: "Revive · Watch Ad", style: .primary) {
-                            SoundEngine.shared.uiTap()
-                            startAdRevive()
-                        }
                         ReviveDiamondButton(cost: Economy.reviveDiamondCost(levelId: level.id),
                                             balance: wallet.diamonds) {
                             if WalletStore.shared.spend(Economy.reviveDiamondCost(levelId: level.id)) {
@@ -487,46 +480,6 @@ struct GameView: View {
                 .clipShape(PixelPanelShape(cut: 10))
                 .overlay(PixelPanelShape(cut: 10).stroke(.red.opacity(0.6), lineWidth: 3))
                 .shadow(color: .red.opacity(0.2), radius: 18)
-            }
-
-            // Simulated rewarded ad: pixel progress bar over 3s, then the
-            // revive lands. No cancel — the stub always grants, and the
-            // real SDK will own this screen later.
-            if showAdOverlay {
-                Color.black.opacity(0.85)
-                    .ignoresSafeArea()
-                VStack(spacing: 12) {
-                    Text("SPONSORED MESSAGE")
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .tracking(3)
-                        .foregroundStyle(.white.opacity(0.6))
-                    PixelDiamondView()
-                        .scaleEffect(2.0)
-                        .padding(.vertical, 8)
-                        .opacity(0.5 + 0.5 * adProgress)
-                    Text("REVIVE INCOMING…")
-                        .font(.system(size: 16, weight: .black, design: .monospaced))
-                        .tracking(2)
-                        .foregroundStyle(.yellow)
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Rectangle()
-                                .fill(.white.opacity(0.12))
-                                .frame(height: 10)
-                            Rectangle()
-                                .fill(.cyan)
-                                .frame(width: geo.size.width * min(1, max(0, adProgress)),
-                                       height: 10)
-                        }
-                    }
-                    .frame(width: 220, height: 10)
-                    .overlay(Rectangle().stroke(.white.opacity(0.25), lineWidth: 1))
-                }
-                .padding(.horizontal, 26)
-                .padding(.vertical, 24)
-                .background(.black.opacity(0.9))
-                .clipShape(PixelPanelShape(cut: 10))
-                .overlay(PixelPanelShape(cut: 10).stroke(.cyan.opacity(0.5), lineWidth: 3))
             }
 
             // Queued level-entry intel: each debut on this level gets its
@@ -1678,26 +1631,6 @@ struct GameView: View {
                 scene.isPaused = true
             } else {
                 scene.isPaused = false
-            }
-        }
-    }
-
-    /// Ad revive: raises the overlay, plays the stub ad with a 3s pixel
-    /// progress bar, then revives on grant. One per run — the flag is set
-    /// inside doRevive().
-    private func startAdRevive() {
-        showAdOverlay = true
-        adProgress = 0
-        withAnimation(.linear(duration: 3.0)) { adProgress = 1 }
-        Task {
-            let reward = await StubAdService.shared.showRewarded()
-            await MainActor.run {
-                showAdOverlay = false
-                adProgress = 0
-                if reward == .granted {
-                    SoundEngine.shared.uiTap()
-                    doRevive()
-                }
             }
         }
     }

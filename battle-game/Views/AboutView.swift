@@ -66,33 +66,9 @@ struct AboutView: View {
                     .tracking(4)
                     .foregroundStyle(.white)
                     .shadow(color: .cyan.opacity(0.6), radius: 10)
-                Text("BATTLE OF EMRA // ZION STUDIOS")
-                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .tracking(1.5)
-                    .foregroundStyle(.cyan.opacity(0.8))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
 
             Spacer()
-
-            if wide {
-                HStack(spacing: 6) {
-                    Rectangle()
-                        .fill(.green)
-                        .frame(width: 7, height: 7)
-                        .shadow(color: .green, radius: 4)
-                    Text("LINK STABLE")
-                        .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(.green.opacity(0.9))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(.black.opacity(0.55))
-                .clipShape(AboutPixelShape(cut: 5))
-                .overlay(AboutPixelShape(cut: 5).stroke(.green.opacity(0.35), lineWidth: 1))
-            }
 
             Text(versionText)
                 .font(.system(size: 10, weight: .black, design: .monospaced))

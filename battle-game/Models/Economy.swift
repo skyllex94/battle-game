@@ -30,16 +30,17 @@ enum Economy {
     static let goldPerDiamond: Int = 50
 
     /// Loadout slot prices (slot 1 is free; slot 2 is bought or granted
-    /// free at Level 5; slots 3…6 are diamond sinks). Steadily escalating:
-    /// each slot costs clearly more than the last, and a full 6-slot bar
-    /// runs 3900 — above a top-tier gun, since slots multiply every gun.
+    /// free at Level 5; slots 3…6 are serious diamond sinks). Steadily
+    /// escalating: each slot costs clearly more than the last, and a full
+    /// 6-slot bar runs 10,100 — whale territory, since slots multiply
+    /// every gun you own.
     static func slotCost(_ slot: Int) -> Int {
         switch slot {
         case 2: return 100
-        case 3: return 300
-        case 4: return 600
-        case 5: return 1100
-        case 6: return 1800
+        case 3: return 700
+        case 4: return 1500
+        case 5: return 2800
+        case 6: return 5000
         default: return 0
         }
     }

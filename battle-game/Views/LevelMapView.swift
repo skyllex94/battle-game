@@ -10,14 +10,27 @@ struct LevelMapView: View {
     /// Campaign path (map pushes briefings by id).
     @Binding var path: NavigationPath
     /// Free pan across the 7-page world, in full-bleed points (0 = west edge).
-    @State private var panX: CGFloat = 0
+    /// Seeded to the persisted/objective page BEFORE the first frame (bounds
+    /// are the full-bleed size in this landscape app), so entering the map
+    /// never shows page 1 then snaps across to the beacon's page.
+    @State private var panX: CGFloat = {
+        let w = UIScreen.main.bounds.width
+        if let frac = CampaignData.lastMapPanFraction {
+            return min(max(0, CGFloat(frac) * w), w * CGFloat(EmraMap.pages - 1))
+        }
+        let page = min(EmraMap.pages - 1, max(0, (CampaignData.unlockedLevel - 1) / 5))
+        return CGFloat(page) * w
+    }()
     /// Full-bleed screen size (under notch/home bar), measured by the map layer.
-    @State private var fullW: CGFloat = 800
-    @State private var fullH: CGFloat = 400
+    @State private var fullW: CGFloat = UIScreen.main.bounds.width
+    @State private var fullH: CGFloat = UIScreen.main.bounds.height
     @State private var refresh = false // flips on appear: re-reads stars/unlocks
     /// Set once: re-appear must never re-snap the camera (briefing back-outs
     /// keep exactly where the player was browsing).
     @State private var didSnapCamera = false
+    /// Debounces pan persistence: during a page animation panX changes 60×/s
+    /// and writing UserDefaults every frame was part of the stutter.
+    @State private var savePanTask: Task<Void, Never>?
 
     /// Nearest page to the current pan (drives zone chip + dots).
     private var currentPage: Int {
@@ -52,6 +65,18 @@ struct LevelMapView: View {
         CampaignData.lastMapPanFraction = Double(panX / fullW)
     }
 
+    /// Saves once the pan settles (300ms quiet), so an animated page jump
+    /// writes UserDefaults once instead of 60 times a second. The final
+    /// position is also saved on disappear.
+    private func schedulePanSave() {
+        savePanTask?.cancel()
+        savePanTask = Task {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            guard !Task.isCancelled else { return }
+            savePan()
+        }
+    }
+
     var body: some View {
         ZStack {
             // Full-bleed world layer: measures the REAL screen (under the
@@ -59,17 +84,13 @@ struct LevelMapView: View {
             GeometryReader { full in
                 HStack(spacing: 0) {
                     ZStack {
-                        // Live pixel world, painted in full every render —
-                        // nothing is ever culled, so no region can pop in
-                        // or go missing while panning. Repaints only happen
-                        // when pan state changes (active scroll / page jump).
-                        Canvas { ctx, _ in
-                            EmraMap.draw(ctx: &ctx,
-                                         size: CGSize(width: fullW * CGFloat(EmraMap.pages),
-                                                      height: fullH),
-                                         t: 4.2)
-                        }
-                        .frame(width: fullW * CGFloat(EmraMap.pages), height: fullH)
+                        // Static world art, painted once per size: equatable
+                        // so paging (which only animates the offset below)
+                        // never repaints this 7-page canvas per frame — the
+                        // pan is then a pure compositor transform.
+                        EmraWorldCanvas(width: fullW * CGFloat(EmraMap.pages),
+                                        height: fullH)
+                            .equatable()
                         ForEach(CampaignData.levels) { level in
                             EmraNodeView(level: level, path: $path)
                                 .position(EmraMap.nodePoint(level.id, fullW: fullW, fullH: fullH))
@@ -86,26 +107,35 @@ struct LevelMapView: View {
                     fullH = full.size.height
                     // Land where the player last browsed — persisted across
                     // sessions. First visit ever: the objective's page.
+                    // (State is already seeded to this spot; the snap just
+                    // re-derives it with the exact measured width — wrapped
+                    // in a no-animation transaction so entering the map can
+                    // never slide the camera across pages.)
                     if !didSnapCamera {
                         didSnapCamera = true
-                        if let frac = CampaignData.lastMapPanFraction {
-                            panX = clampPan(CGFloat(frac) * fullW)
-                        } else {
-                            let page = min(EmraMap.pages - 1,
-                                           max(0, (CampaignData.unlockedLevel - 1) / 5))
-                            panX = clampPan(CGFloat(page) * fullW)
+                        withTransaction(Transaction(animation: nil)) {
+                            if let frac = CampaignData.lastMapPanFraction {
+                                panX = clampPan(CGFloat(frac) * fullW)
+                            } else {
+                                let page = min(EmraMap.pages - 1,
+                                                max(0, (CampaignData.unlockedLevel - 1) / 5))
+                                panX = clampPan(CGFloat(page) * fullW)
+                            }
                         }
                     }
                 }
                 .onChange(of: full.size) { newSize in
                     fullW = newSize.width
                     fullH = newSize.height
-                    panX = clampPan(panX)
-                    savePan()
+                    withTransaction(Transaction(animation: nil)) {
+                        panX = clampPan(panX)
+                    }
+                    schedulePanSave()
                 }
-                .onChange(of: panX) { _ in savePan() }
+                .onChange(of: panX) { _ in schedulePanSave() }
             }
             .ignoresSafeArea(edges: .all)
+            .onDisappear { savePan() }
 
             // Safe-area chrome on top.
             GeometryReader { geo in
@@ -178,7 +208,10 @@ struct LevelMapView: View {
         }
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear { refresh.toggle() }
+        .onAppear {
+            refresh.toggle()
+            LevelDetailDioramaCache.shared.preload(levelId: CampaignData.unlockedLevel)
+        }
     }
 }
 
@@ -197,6 +230,11 @@ private struct EmraNodeView: View {
             if unlocked {
                 Button {
                     SoundEngine.shared.uiTap()
+                    // Start assembling the briefing diorama NOW, before the
+                    // navigation push — an uncached level then builds during
+                    // the push instead of stalling the screen after it.
+                    TransitionProbe.start("tap level \(level.id)")
+                    LevelDetailDioramaCache.shared.prepare(levelId: level.id)
                     path.append(Route.detail(levelId: level.id))
                 } label: { content }
             } else {
@@ -209,8 +247,8 @@ private struct EmraNodeView: View {
         VStack(spacing: 3) {
             ZStack {
                 // Pixel-art NEXT beacon: pinned dead-center on the pad so it
-                // can never drift toward the level or off the screen — it
-                // only breathes + pings in place.
+                // can never drift or expand off the node — it just breathes
+                // gently in place around the level.
                 if isNext {
                     NextLevelMarker()
                 }
@@ -265,25 +303,17 @@ private struct EmraNodeView: View {
 }
 
 private struct NextLevelMarker: View {
-    /// Radar ping: 0 = tight on the pad, 1 = fully expanded + faded.
-    @State private var ping = false
-    /// Tight ring breath: expands/contracts in place.
+    /// Tight ring breath: expands/contracts in place (stays on the pad).
     @State private var breathe = false
     /// Corner-spark blink.
     @State private var blink = false
 
     var body: some View {
         ZStack {
-            // Outer radar ping: chunky pixel diamond that expands from the
-            // pad and dissolves — always centered, never travels.
-            PixelDiamondRing(edge: 62, line: 4, color: .yellow)
-                .scaleEffect(ping ? 1.5 : 0.92)
-                .opacity(ping ? 0 : 0.8)
-                .animation(.linear(duration: 1.6).repeatForever(autoreverses: false),
-                           value: ping)
-            // Tight breathing ring hugging the pad.
+            // Tight breathing ring hugging the pad — pulses a little in
+            // place, never travels or expands off the level.
             PixelDiamondRing(edge: 62, line: 3, color: .yellow)
-                .scaleEffect(breathe ? 1.12 : 1.0)
+                .scaleEffect(breathe ? 1.1 : 1.0)
                 .opacity(0.95)
                 .shadow(color: .yellow.opacity(0.6), radius: 8)
                 .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true),
@@ -305,7 +335,6 @@ private struct NextLevelMarker: View {
         .allowsHitTesting(false)
         .onAppear {
             // Flip once: the repeatForever animations take it from here.
-            ping = true
             breathe = true
             blink = true
         }
@@ -442,6 +471,25 @@ private struct EmraArrow: View {
                 .overlay(Rectangle().stroke(.cyan.opacity(0.6), lineWidth: 2))
                 .shadow(color: .cyan.opacity(0.25), radius: 8)
         }
+    }
+}
+
+/// The static 7-page world art. Equatable by size: while the player pages
+/// (offset animates), SwiftUI compares by width/height and skips the body
+/// entirely, so the huge canvas paints once — never per animation frame.
+private struct EmraWorldCanvas: View, Equatable {
+    let width: CGFloat
+    let height: CGFloat
+
+    static func == (lhs: EmraWorldCanvas, rhs: EmraWorldCanvas) -> Bool {
+        lhs.width == rhs.width && lhs.height == rhs.height
+    }
+
+    var body: some View {
+        Canvas { ctx, _ in
+            EmraMap.draw(ctx: &ctx, size: CGSize(width: width, height: height), t: 4.2)
+        }
+        .frame(width: width, height: height)
     }
 }
 

@@ -72,8 +72,8 @@ enum HeroWeapon: Int, CaseIterable {
         case .cannon: return 30
         case .repeater: return 8
         case .piercer: return 18
-        case .shredder: return 7
-        case .sunder: return 22
+        case .shredder: return 2.5
+        case .sunder: return 38
         case .hornet: return 5
         case .lancer: return 36
         case .tempest: return 9
@@ -92,7 +92,7 @@ enum HeroWeapon: Int, CaseIterable {
         case .repeater: return 0.2
         case .piercer: return 0.45
         case .shredder: return 0.16
-        case .sunder: return 0.6
+        case .sunder: return 1.6
         case .hornet: return 0.22
         case .lancer: return 0.85
         case .tempest: return 0.18
@@ -165,8 +165,8 @@ enum HeroWeapon: Int, CaseIterable {
         case .cannon: return 1
         case .repeater: return 1
         case .piercer: return 1
-        case .shredder: return 1
-        case .sunder: return 2
+        case .shredder: return 3
+        case .sunder: return 1
         case .hornet: return 4
         case .lancer: return 1
         case .tempest: return 3
@@ -193,6 +193,11 @@ enum HeroWeapon: Int, CaseIterable {
         }
     }
 
+    /// Perpendicular spacing between parallel barrels (pts). The Shredder's
+    /// triple outlet fires three bolts straight out side by side instead of
+    /// fanning them — spread stays 0, the muzzles do the separating.
+    var barrelSpacing: CGFloat { self == .shredder ? 9 : 0 }
+
     /// Visual scale of the bolts.
     var boltScale: CGFloat {
         switch self {
@@ -201,7 +206,8 @@ enum HeroWeapon: Int, CaseIterable {
         case .nova: return 1.8
         case .oblivion: return 2.0
         case .sunder, .mauler: return 1.2
-        case .blaster, .scatter, .repeater, .piercer, .shredder,
+        case .shredder: return 0.85
+        case .blaster, .scatter, .repeater, .piercer,
              .hornet, .tempest, .requiem:
             return 1.0
         }
@@ -214,38 +220,41 @@ enum HeroWeapon: Int, CaseIterable {
         switch self {
         case .blaster: return 30
         case .scatter: return 6
-        case .cannon: return 4
+        case .cannon: return 6
         case .repeater: return 40
-        case .piercer: return 12
+        case .piercer: return 45
         case .shredder: return 50
-        case .sunder: return 8
+        case .sunder: return 3
         case .hornet: return 16
-        case .lancer: return 5
+        case .lancer: return 15
         case .tempest: return 30
         case .mauler: return 10
-        case .nova: return 3
+        case .nova: return 6
         case .requiem: return 24
         case .oblivion: return 4
         }
     }
 
-    /// Reserve rounds at level start.
+    /// Reserve rounds at level start. Sized per gun: bullet hoses bank
+    /// ~5-6 mags, slow siege guns ~9-11 mags — enough runway that
+    /// kill-credit and ammo drops stay relevant. (The Blaster's row is
+    /// vestigial: it never depletes.)
     var startReserve: Int {
         switch self {
         case .blaster: return 90
-        case .scatter: return 24
-        case .cannon: return 16
-        case .repeater: return 120
-        case .piercer: return 48
-        case .shredder: return 150
-        case .sunder: return 32
-        case .hornet: return 64
-        case .lancer: return 20
-        case .tempest: return 90
-        case .mauler: return 40
-        case .nova: return 12
-        case .requiem: return 72
-        case .oblivion: return 16
+        case .scatter: return 120
+        case .cannon: return 50
+        case .repeater: return 210
+        case .piercer: return 120
+        case .shredder: return 260
+        case .sunder: return 20
+        case .hornet: return 160
+        case .lancer: return 50
+        case .tempest: return 150
+        case .mauler: return 100
+        case .nova: return 30
+        case .requiem: return 120
+        case .oblivion: return 40
         }
     }
 
@@ -318,27 +327,28 @@ enum HeroWeapon: Int, CaseIterable {
     /// Diamond buyout price (0 = never for sale — the Blaster is free).
     /// Any gun can be bought early instead of waiting for its milestone.
     /// Pay-to-win ladder: the Scatter is an impulse hook (~3 levels of
-    /// clear rewards), mid guns cost about a week's grind each, and the
-    /// top three are whale territory — the full 13-gun set costs ~4x a
-    /// full F2P campaign's lifetime diamonds, so late power is paid for.
+    /// clear rewards), the early guns are a serious grind each, and the
+    /// top three are whale territory — the full 13-gun set costs ~27k
+    /// diamonds (many multiples of a full F2P campaign's lifetime), so
+    /// late power is paid for.
     /// Prices track the DPS jumps: Sunder/Hornet step up, Tempest/Mauler
     /// break out, Requiem/Oblivion sit on top.
     var diamondCost: Int {
         switch self {
         case .blaster: return 0
-        case .scatter: return 50
-        case .repeater: return 100
-        case .cannon: return 150
-        case .piercer: return 250
-        case .shredder: return 350
-        case .sunder: return 450
-        case .hornet: return 500
-        case .lancer: return 800
-        case .tempest: return 1000
-        case .mauler: return 1300
-        case .nova: return 1700
-        case .requiem: return 2200
-        case .oblivion: return 3000
+        case .scatter: return 100
+        case .repeater: return 300
+        case .cannon: return 450
+        case .piercer: return 650
+        case .shredder: return 900
+        case .sunder: return 1200
+        case .hornet: return 1450
+        case .lancer: return 1900
+        case .tempest: return 2400
+        case .mauler: return 3000
+        case .nova: return 3800
+        case .requiem: return 4800
+        case .oblivion: return 6500
         }
     }
 
@@ -350,8 +360,8 @@ enum HeroWeapon: Int, CaseIterable {
         case .cannon: return "Slow siege hammer."
         case .repeater: return "Bullet hose. Hold the trigger."
         case .piercer: return "Long rail. Reaches out."
-        case .shredder: return "Minigun manners. Brrt."
-        case .sunder: return "Twin heavy slugs."
+        case .shredder: return "Triple outlet. Brrt."
+        case .sunder: return "Lobbed grenades. Big arcs, big boom."
         case .hornet: return "Swarm fan. Covers the lane."
         case .lancer: return "Siege spear. Deletes towers."
         case .tempest: return "Storm of lead. Nothing dodges."
@@ -362,11 +372,18 @@ enum HeroWeapon: Int, CaseIterable {
         }
     }
 
-    /// Every gun fires from an endless reserve: the mag still drains and
-    /// reloads exactly like before, but the reserve never depletes
-    /// (reloads always fill to full, no drought, no REL-lockout).
+    /// The Blaster alone fires from an endless reserve. Every other gun
+    /// draws reloads from its finite reserve — when the mag AND the bank
+    /// run dry it clicks empty until kills/ammo drops top it back up.
     var hasInfiniteAmmo: Bool {
-        true
+        self == .blaster
+    }
+
+    /// Armory ammo line: mag size + starting reserve (∞ only for the
+    /// Blaster, which never depletes).
+    var ammoLine: String {
+        hasInfiniteAmmo ? "\(magSize) / MAG · ∞"
+                        : "\(magSize) / MAG · \(startReserve)"
     }
 
     // MARK: - Projectile structure (rockets, grenades, orbs, weaves)
@@ -398,10 +415,11 @@ enum HeroWeapon: Int, CaseIterable {
     var launchSpeed: CGFloat { bulletSpeed * (isRocket ? 0.55 : 1) }
     /// Motor acceleration along the flight line (rockets only).
     var thrustAccel: CGFloat { isRocket ? 1000 : 0 }
-    /// Downward pull in pts/s² (grenades only).
-    var gravityPull: CGFloat { isGrenade ? 950 : 0 }
+    /// Downward pull in pts/s² (grenades only). The Sunder's low pull gives
+    /// its shells a tall, round lob that sails up, hangs, then drops in.
+    var gravityPull: CGFloat { isGrenade ? 640 : 0 }
     /// Grenade fuse in seconds (nil = no fuse).
-    var fuseTime: TimeInterval? { isGrenade ? 1.7 : nil }
+    var fuseTime: TimeInterval? { isGrenade ? 2.2 : nil }
     /// Turf skips before a grenade stays down (grenades only).
     var bounceCount: Int { isGrenade ? 2 : 0 }
     /// Choir weave: lateral snake amplitude in pts (requiem only).
@@ -412,10 +430,10 @@ enum HeroWeapon: Int, CaseIterable {
     /// Flight trail artifact.
     var trail: TrailKind {
         switch self {
-        case .cannon, .oblivion, .mauler: return .smoke
+        case .cannon, .oblivion, .mauler, .sunder: return .smoke
         case .nova, .tempest: return .ember
         case .blaster, .scatter, .repeater, .piercer, .shredder,
-             .sunder, .hornet, .lancer, .requiem:
+             .hornet, .lancer, .requiem:
             return .none
         }
     }

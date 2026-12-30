@@ -21,14 +21,24 @@ struct MinimapSnapshot: Equatable {
     var shieldHP: CGFloat = 0
     var shieldMax: CGFloat = 0
     /// Health-pack button state (booster add-on): armed this run + heal.
+    /// The cell is hidden entirely until the booster is purchased (tier > 0),
+    /// so players without the upgrade never see a dead "+0" button.
     var packReady: Bool = false
     var packAmount: Int = 0
+    var packOwned: Bool = false
     /// Bomber strike button state (Level 25+ ability): hidden pre-25,
     /// counts down the recharge, flags zone-select mode.
     var bomberLocked: Bool = true
     var bomberReady: Bool = false
     var bomberCooldown: Double = 0
     var bomberTargeting: Bool = false
+    /// Sentry turret ability (Level 10+): place-and-deploy mode plus recharge.
+    var sentryTurretLocked: Bool = true
+    var sentryTurretReady: Bool = false
+    var sentryTurretCooldown: Double = 0
+    var sentryTurretTargeting: Bool = false
+    /// Live sentries currently standing (HUD reads FULL at Balance's cap).
+    var sentryTurretCount: Int = 0
     var money: Int
     // Unit dots: player army (blue) + enemy marchers (red).
     var allyXs: [CGFloat] = []

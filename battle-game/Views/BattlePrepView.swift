@@ -438,7 +438,7 @@ private struct PrepGunCard: View {
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Text("\(gun.magSize) / MAG · ∞")
+                    Text(gun.ammoLine)
                         .font(.system(size: 8, weight: .black, design: .monospaced))
                         .tracking(1)
                         .foregroundStyle(.cyan)

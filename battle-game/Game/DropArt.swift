@@ -2,11 +2,12 @@ import SpriteKit
 import UIKit
 
 /// Loot kind shared by the scene's drop spawner + this art factory.
-enum DropKind { case health, ammo, money }
+enum DropKind { case health, ammo, money, diamond }
 
 /// Pixel-art pickups in the tower/HQ style (low-res textures, `.nearest`
-/// filtering): a white medkit with a green cross, and an ammo crate with
-/// brass rounds. Displayed ~40pt; the scene keeps its glow + bob + blink.
+/// filtering): a white medkit with a green cross, an ammo crate with
+/// brass rounds, a gold coin, and a faceted cyan diamond. Displayed ~40pt;
+/// the scene keeps its glow + bob + blink.
 enum DropArt {
 
     private static var cache: [DropKind: SKTexture] = [:]
@@ -18,6 +19,7 @@ enum DropArt {
         case .health: tex = makeMedkit()
         case .ammo: tex = makeAmmoCrate()
         case .money: tex = makeCoin()
+        case .diamond: tex = makeDiamond()
         }
         tex.filteringMode = .nearest
         cache[kind] = tex
@@ -78,7 +80,7 @@ enum DropArt {
         }
     }
 
-    // MARK: - Ammo crate (20x18): brass rounds over a riveted box
+    // MARK: - Ammo crate (20x18): four brass rounds over a riveted box
 
     private static func makeAmmoCrate() -> SKTexture {
         pixelTexture(w: 20, h: 18) { cg in
@@ -88,20 +90,20 @@ enum DropArt {
             let tip = UIColor(red: 1.0, green: 0.45, blue: 0.12, alpha: 1)
             let metal = UIColor(red: 0.25, green: 0.27, blue: 0.34, alpha: 1)
             let metalL = UIColor(red: 0.45, green: 0.48, blue: 0.56, alpha: 1)
-            // Three brass rounds behind the rim.
-            for rx in [4, 9, 14] {
-                fill(cg, x: rx, y: 1, w: 3, h: 8, O)
-                fill(cg, x: rx + 1, y: 3, w: 1, h: 5, brass)
-                fill(cg, x: rx + 1, y: 3, w: 1, h: 1, .white)
-                fill(cg, x: rx + 1, y: 1, w: 1, h: 2, tip) // hot tip
+            // Four tall brass rounds standing behind the rim.
+            for rx in [3, 7, 11, 15] {
+                fill(cg, x: rx, y: 0, w: 3, h: 10, O)
+                fill(cg, x: rx + 1, y: 2, w: 1, h: 7, brass)
+                fill(cg, x: rx, y: 1, w: 3, h: 1, brassD)
+                fill(cg, x: rx + 1, y: 0, w: 1, h: 2, tip) // hot pointed tip
             }
             // Crate body.
-            fill(cg, x: 2, y: 8, w: 16, h: 9, O)
-            fill(cg, x: 3, y: 9, w: 14, h: 7, metal)
-            fill(cg, x: 3, y: 9, w: 14, h: 1, metalL)
+            fill(cg, x: 2, y: 9, w: 16, h: 8, O)
+            fill(cg, x: 3, y: 10, w: 14, h: 6, metal)
+            fill(cg, x: 3, y: 10, w: 14, h: 1, metalL)
             fill(cg, x: 3, y: 15, w: 14, h: 1, dark)
-            // Rivets + stencil stripe.
-            for r in [(4, 10), (14, 10), (4, 14), (14, 14)] {
+            // Rivets + brass stencil band.
+            for r in [(4, 11), (14, 11), (4, 14), (14, 14)] {
                 fill(cg, x: r.0, y: r.1, w: 1, h: 1, metalL)
             }
             fill(cg, x: 7, y: 12, w: 6, h: 2, brassD)
@@ -136,6 +138,46 @@ enum DropArt {
             fill(cg, x: 9, y: 7, w: 2, h: 5, goldD)
             fill(cg, x: 8, y: 9, w: 4, h: 1, goldD)
             fill(cg, x: 9, y: 8, w: 1, h: 1, light)
+        }
+    }
+
+    // MARK: - Diamond (20x18): faceted cyan gem, table + girdle + pavilion
+
+    private static func makeDiamond() -> SKTexture {
+        pixelTexture(w: 20, h: 18) { cg in
+            let O = outline
+            let table = UIColor(red: 0.65, green: 0.95, blue: 1.0, alpha: 1)
+            let bright = UIColor(red: 0.35, green: 0.85, blue: 0.98, alpha: 1)
+            let mid = UIColor(red: 0.15, green: 0.65, blue: 0.85, alpha: 1)
+            let deep = UIColor(red: 0.08, green: 0.45, blue: 0.65, alpha: 1)
+            // Silhouette in outline (top table → girdle → pavilion point).
+            fill(cg, x: 6, y: 2, w: 8, h: 1, O)
+            fill(cg, x: 5, y: 3, w: 10, h: 1, O)
+            fill(cg, x: 4, y: 4, w: 12, h: 1, O)
+            fill(cg, x: 3, y: 5, w: 14, h: 3, O)
+            fill(cg, x: 4, y: 8, w: 12, h: 2, O)
+            fill(cg, x: 6, y: 10, w: 8, h: 2, O)
+            fill(cg, x: 7, y: 12, w: 6, h: 2, O)
+            fill(cg, x: 8, y: 14, w: 4, h: 1, O)
+            fill(cg, x: 9, y: 15, w: 2, h: 1, O)
+            // Table facet + sparkle glint.
+            fill(cg, x: 7, y: 3, w: 6, h: 1, table)
+            fill(cg, x: 6, y: 4, w: 8, h: 1, table)
+            fill(cg, x: 7, y: 3, w: 2, h: 1, .white)
+            fill(cg, x: 6, y: 3, w: 1, h: 1, .white)
+            // Crown side facets (bright left / mid right).
+            fill(cg, x: 4, y: 5, w: 7, h: 2, bright)
+            fill(cg, x: 10, y: 5, w: 6, h: 2, mid)
+            // Girdle line.
+            fill(cg, x: 4, y: 7, w: 12, h: 1, table)
+            // Pavilion facets tapering to the point.
+            fill(cg, x: 5, y: 8, w: 5, h: 2, bright)
+            fill(cg, x: 10, y: 8, w: 5, h: 2, deep)
+            fill(cg, x: 7, y: 10, w: 3, h: 2, mid)
+            fill(cg, x: 10, y: 10, w: 3, h: 2, deep)
+            fill(cg, x: 8, y: 12, w: 2, h: 2, mid)
+            fill(cg, x: 10, y: 12, w: 2, h: 2, deep)
+            fill(cg, x: 9, y: 14, w: 1, h: 1, mid)
         }
     }
 }

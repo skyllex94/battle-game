@@ -28,6 +28,9 @@ final class GameScene: SKScene {
     // MARK: - Shooting (tap/drag right side to aim + fire)
     private var aimTouch: UITouch?
     private var aimDir = CGVector.zero
+    /// World-space aim point (last right-half touch) — grenade solves land
+    /// the shell exactly here, near or far.
+    private var aimPoint: CGPoint = .zero
     private var fireCooldown: TimeInterval = 0
     private var projectiles: [Projectile] = []
     private var aimDots: [SKShapeNode] = []
@@ -36,9 +39,12 @@ final class GameScene: SKScene {
     var heroWeapon: HeroWeapon = .blaster
     /// Gun the attempt starts (and restarts) with — the level-screen pick.
     private var startingWeapon: HeroWeapon = .blaster
-    // MARK: - Gun ammo (mag per gun; every gun has an endless reserve,
-    // MARK: so the mag still drains + reloads, but never runs dry)
+    // MARK: - Gun ammo (mag per gun + finite reserves; only the Blaster
+    // MARK: reloads from an endless reserve — every other gun's reloads
+    // MARK: draw down its bank, topped up by kills and ammo drops)
     private var mags: [Int] = HeroWeapon.allCases.map { $0.magSize }
+    /// Banked rounds per gun, spent by reloads (finite guns only).
+    private var reserves: [Int] = HeroWeapon.allCases.map { $0.startReserve }
     /// Gun currently reloading (background reloads keep running), if any.
     private var reloadingWeapon: HeroWeapon?
     private var reloadEndsAt: TimeInterval = -1
@@ -63,12 +69,13 @@ final class GameScene: SKScene {
     }
 
     /// Begins a reload for one gun. One reload at a time; no-op when the mag
-    /// is already full or another gun is reloading. Every gun draws from
-    /// an endless reserve, so reloads always fill to full.
+    /// is already full, another gun is reloading, or a finite gun's reserve
+    /// is empty (bone-dry — the trigger just clicks).
     @discardableResult
     private func startReload(gun: HeroWeapon) -> Bool {
         guard reloadingWeapon == nil,
-              mags[gun.rawValue] < gun.magSize else { return false }
+              mags[gun.rawValue] < gun.magSize,
+              gun.hasInfiniteAmmo || reserves[gun.rawValue] > 0 else { return false }
         reloadingWeapon = gun
         reloadEndsAt = sceneTime + gun.reloadTime
         reloadMidAt = sceneTime + gun.reloadTime / 2
@@ -127,6 +134,22 @@ final class GameScene: SKScene {
     private var summonCooldowns: [ArmyKind: TimeInterval] = [:]
     // MARK: - Droid companion (owned battle buddy over the back shoulder)
     private var droid: DroidNode?
+    // MARK: - Deployable sentry turret (Level 10+ HUD ability)
+    private struct SentryTurret {
+        var node: SentryTurretNode
+        var hp: CGFloat
+        var maxHP: CGFloat
+        var fireCooldown: TimeInterval
+        var landingLeft: TimeInterval
+        var alive: Bool { hp > 0 }
+    }
+    private var sentryTurrets: [SentryTurret] = []
+    /// Never ready at spawn: every entry/retry opens on a full charge, so
+    /// the first sentry must be earned ~48s into the battle.
+    private var sentryTurretCooldownLeft: TimeInterval = Balance.sentryTurretCooldown
+    private var sentryTurretTargeting = false
+    private var sentryTurretTouch: UITouch?
+    private var sentryTurretReticle: SKNode?
     /// Screen-locked snowfall overlay (Level 20+ snow fields), camera-pinned
     /// once per frame in updateParallax. Nil on non-snowy levels.
     private var snowNode: SKNode?
@@ -140,6 +163,235 @@ final class GameScene: SKScene {
     /// Health pack armed this attempt (booster add-on). One HUD-tapped
     /// heal per run; rearmed every attempt, not every respawn.
     private var heroPackArmed: Bool = false
+    // MARK: - Deployable sentry turret (Level 10+ HUD ability)
+    var sentryTurretUnlocked: Bool {
+        levelId != Balance.playgroundLevelId
+            && levelId >= Balance.sentryTurretUnlockLevel
+    }
+
+    @discardableResult
+    func startSentryTurretTargeting() -> Bool {
+        guard sentryTurretUnlocked, sentryTurretCooldownLeft <= 0,
+              !sentryTurretTargeting, !bomberTargeting,
+              sentryTurrets.filter({ $0.alive }).count < Balance.sentryTurretMaxAlive,
+              wonAt == nil, lostAt == nil else { return false }
+        sentryTurretTargeting = true
+        releaseAimTouch()
+        floatText("TAP THE FIELD — CHOOSE A SENTRY DROP ZONE",
+                  color: SKColor(red: 0.25, green: 0.9, blue: 1, alpha: 1),
+                  at: CGPoint(x: hero.position.x, y: hero.position.y + 190))
+        SoundEngine.shared.uiTap()
+        return true
+    }
+
+    func cancelSentryTurretTargeting() {
+        sentryTurretTargeting = false
+        sentryTurretTouch = nil
+        sentryTurretReticle?.removeFromParent()
+        sentryTurretReticle = nil
+    }
+
+    private func moveSentryReticle(to worldPoint: CGPoint) {
+        let x = min(max(worldPoint.x, 100), Balance.levelWidth - 100)
+        if sentryTurretReticle == nil {
+            let reticle = makeSentryReticle()
+            world.addChild(reticle)
+            sentryTurretReticle = reticle
+        }
+        sentryTurretReticle?.position = CGPoint(x: x, y: Balance.groundY(at: x) + 10)
+    }
+
+    private func makeSentryReticle() -> SKNode {
+        let root = SKNode()
+        let radius = Balance.sentryTurretRange
+        let ring = SKShapeNode(circleOfRadius: radius)
+        ring.fillColor = SKColor(red: 0.1, green: 0.8, blue: 1, alpha: 0.08)
+        ring.strokeColor = SKColor(red: 0.25, green: 0.9, blue: 1, alpha: 0.65)
+        ring.lineWidth = 2
+        root.addChild(ring)
+
+        let center = SKShapeNode(circleOfRadius: 13)
+        center.fillColor = SKColor(red: 0.08, green: 0.22, blue: 0.3, alpha: 0.9)
+        center.strokeColor = SKColor(red: 0.3, green: 0.95, blue: 1, alpha: 1)
+        center.lineWidth = 3
+        root.addChild(center)
+        let crosshair = SKShapeNode()
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: -23, y: 0)); path.addLine(to: CGPoint(x: 23, y: 0))
+        path.move(to: CGPoint(x: 0, y: -23)); path.addLine(to: CGPoint(x: 0, y: 23))
+        crosshair.path = path
+        crosshair.strokeColor = .cyan
+        crosshair.lineWidth = 2
+        root.addChild(crosshair)
+        root.zPosition = 14
+        root.run(.repeatForever(.sequence([
+            .scale(to: 1.035, duration: 0.45), .scale(to: 1, duration: 0.45)
+        ])))
+        return root
+    }
+
+    private func confirmSentryTurretPlacement() {
+        guard sentryTurretTargeting, sentryTurretCooldownLeft <= 0,
+              let marker = sentryTurretReticle else {
+            cancelSentryTurretTargeting()
+            return
+        }
+
+        let x = marker.position.x
+        let ground = Balance.groundY(at: x)
+        cancelSentryTurretTargeting()
+
+        // Drop in the dedicated, permanent sentry model with a cyan
+        // touchdown pulse + landing dust. It is not a reusable battlefield
+        // tower, and once placed it never leaves the field.
+        let node = SentryTurretNode()
+        node.setScale(0.9)
+        node.zPosition = 5 // structures tier — hero (10) walks in front
+        node.position = CGPoint(x: x, y: ground + 140)
+        node.alpha = 0
+        world.addChild(node)
+        let drop = SKAction.move(to: CGPoint(x: x, y: ground),
+                                  duration: Balance.sentryTurretLandingTime)
+        drop.timingMode = .easeIn
+        node.run(.sequence([
+            drop,
+            .run { [weak self] in
+                guard let self else { return }
+                let dust = ProjectileFactory.makeImpactPuff()
+                dust.position = CGPoint(x: x, y: ground + 6)
+                dust.setScale(1.35)
+                self.world.addChild(dust)
+            }
+        ]))
+        node.run(.fadeIn(withDuration: 0.18))
+
+        let pulse = SKShapeNode(circleOfRadius: 28)
+        pulse.position = CGPoint(x: x, y: ground + 7)
+        pulse.fillColor = .clear
+        pulse.strokeColor = SKColor(red: 0.25, green: 0.9, blue: 1, alpha: 0.9)
+        pulse.lineWidth = 4
+        pulse.zPosition = 13
+        world.addChild(pulse)
+        pulse.run(.sequence([
+            .group([.scale(to: 5, duration: 0.5), .fadeOut(withDuration: 0.5)]),
+            .removeFromParent()
+        ]))
+
+        sentryTurrets.append(SentryTurret(
+            node: node,
+            hp: Balance.sentryTurretHP * Balance.active.enemyHPScale,
+            maxHP: Balance.sentryTurretHP * Balance.active.enemyHPScale,
+            fireCooldown: 0.65,
+            landingLeft: Balance.sentryTurretLandingTime
+        ))
+        sentryTurretCooldownLeft = Balance.sentryTurretCooldown
+        SoundEngine.shared.summon(at: x)
+        floatText("SENTRY DEPLOYED",
+                  color: SKColor(red: 0.25, green: 0.9, blue: 1, alpha: 1),
+                  at: CGPoint(x: x, y: ground + 205))
+    }
+
+    private func updateSentryTurrets(dt: TimeInterval) {
+        sentryTurretCooldownLeft = max(0, sentryTurretCooldownLeft - dt)
+        for index in sentryTurrets.indices {
+            sentryTurrets[index].landingLeft -= dt
+            sentryTurrets[index].fireCooldown -= dt
+            let turret = sentryTurrets[index].node
+            turret.update(dt: dt)
+
+            guard sentryTurrets[index].alive else { continue }
+            guard sentryTurrets[index].landingLeft <= 0 else {
+                turret.aimAt(nil)
+                continue
+            }
+            guard let target = sentryTarget(from: turret.position) else {
+                turret.aimAt(nil)
+                continue
+            }
+            turret.aimAt(target)
+            guard sentryTurrets[index].fireCooldown <= 0 else { continue }
+            sentryTurrets[index].fireCooldown = Balance.sentryTurretFireCooldown
+            fireSentryTurret(turret, at: target)
+        }
+    }
+
+    /// Point-in-sentry test for enemy bolts: a ~55pt half-width column from
+    /// the ground line up past the gun head.
+    private func sentryIndex(at pt: CGPoint) -> Int? {
+        for (i, s) in sentryTurrets.enumerated() where s.alive {
+            guard s.node.parent != nil else { continue }
+            if abs(pt.x - s.node.position.x) < SentryTurretNode.hitHalfWidth,
+               pt.y >= s.node.position.y,
+               pt.y <= s.node.position.y + SentryTurretNode.hitHeight {
+                return i
+            }
+        }
+        return nil
+    }
+
+    /// Sentry damage (bolts + melee): drains HP, updates the pixel bar, and
+    /// on the killing blow plays the destruction FX and retires the entry
+    /// (the node sinks away on its own — see SentryTurretNode.setDestroyed).
+    private func damageSentry(at index: Int, amount: CGFloat) {
+        guard sentryTurrets[index].alive else { return }
+        sentryTurrets[index].hp = max(0, sentryTurrets[index].hp - amount)
+        sentryTurrets[index].node.setHPFraction(
+            sentryTurrets[index].hp / sentryTurrets[index].maxHP)
+        guard !sentryTurrets[index].alive else { return }
+
+        let node = sentryTurrets[index].node
+        SoundEngine.shared.structureDestroyed(playerOwned: true, at: node.position.x)
+        node.setDestroyed(in: world)
+        sentryTurrets.remove(at: index)
+    }
+
+    private func sentryTarget(from origin: CGPoint) -> CGPoint? {
+        if let nearestEnemy = enemies.filter({ $0.alive })
+            .map({ ($0.position, hypot($0.position.x - origin.x, $0.position.y - origin.y)) })
+            .filter({ $0.1 <= Balance.sentryTurretRange })
+            .min(by: { $0.1 < $1.1 }) {
+            return nearestEnemy.0
+        }
+
+        let structureTargets = towers.filter { $0.team == .enemy && $0.alive }
+            .map { CGPoint(x: $0.node.position.x, y: Balance.groundTopY + 100) }
+            + bases.filter { $0.team == .enemy && $0.alive }
+                .map { CGPoint(x: $0.node.position.x, y: Balance.groundTopY + 100) }
+        return structureTargets
+            .map { ($0, hypot($0.x - origin.x, $0.y - origin.y)) }
+            .filter { $0.1 <= Balance.sentryTurretRange }
+            .min(by: { $0.1 < $1.1 })?.0
+    }
+
+    private func fireSentryTurret(_ turret: SentryTurretNode, at target: CGPoint) {
+        let muzzle = turret.muzzlePosition()
+        let dx = target.x - muzzle.x
+        let dy = target.y - muzzle.y
+        let length = max(1, hypot(dx, dy))
+        let direction = CGVector(dx: dx / length, dy: dy / length)
+        let angle = atan2(direction.dy, direction.dx)
+
+        SoundEngine.shared.towerFire(at: muzzle.x)
+        let bolt = ProjectileFactory.makeTowerBolt(team: .player)
+        bolt.setScale(0.8)
+        bolt.position = muzzle
+        bolt.zRotation = angle
+        world.addChild(bolt)
+        projectiles.append(Projectile(
+            node: bolt,
+            dir: direction,
+            life: Double(Balance.sentryTurretRange / Balance.sentryTurretBoltSpeed),
+            speed: Balance.sentryTurretBoltSpeed,
+            damage: Balance.sentryTurretDamage,
+            team: .player
+        ))
+        let flash = ProjectileFactory.makeMuzzleFlash()
+        flash.setScale(0.65)
+        flash.position = muzzle
+        world.addChild(flash)
+        turret.recoil()
+    }
+
     // MARK: - Bomber support strike (Level 25+ HUD ability)
     /// Recharge left (0 = a strike is ready). Levels open on a full
     /// cooldown — the first strike must be earned, never free.
@@ -314,6 +566,7 @@ final class GameScene: SKScene {
         summonCooldowns = [:]
         droid = nil // world teardown removed its node; buildHero re-fields it
         drops = []
+        sentryTurrets = []
         summonCount = 0
         applyHeroUpgrades(fullRestore: true)
         heroLives = Balance.heroLives
@@ -332,6 +585,7 @@ final class GameScene: SKScene {
         frameCount = 0
         heroWeapon = startingWeapon
         mags = HeroWeapon.allCases.map { $0.magSize }
+        reserves = HeroWeapon.allCases.map { $0.startReserve }
         reloadingWeapon = nil
         reloadEndsAt = -1
         reloadMidAt = -1
@@ -342,6 +596,13 @@ final class GameScene: SKScene {
         bomberReticle?.removeFromParent()
         bomberReticle = nil
         bomberRun = nil
+        // The sentry recharges from a full load on every entry/retry —
+        // never available at spawn, earned after the opening charge.
+        sentryTurretCooldownLeft = Balance.sentryTurretCooldown
+        sentryTurretTargeting = false
+        sentryTurretTouch = nil
+        sentryTurretReticle?.removeFromParent()
+        sentryTurretReticle = nil
         buildSky()
         buildFar()
         buildMid()
@@ -688,6 +949,7 @@ final class GameScene: SKScene {
         }
         updateDrops(dt: dt)
         updateDroid(dt: dt)
+        updateSentryTurrets(dt: dt)
         stepBomber(dt: dt)
         stepProjectiles(dt: dt)
         updateGraceBlink()
@@ -741,6 +1003,14 @@ final class GameScene: SKScene {
         guard let view else { return }
         for touch in touches where aimTouch == nil {
             let loc = touch.location(in: view)
+            // Sentry placement uses the whole visible battlefield; taps
+            // choose the drop point and a drag can fine-tune its position.
+            if sentryTurretTargeting {
+                guard sentryTurretTouch == nil else { continue }
+                sentryTurretTouch = touch
+                moveSentryReticle(to: convertPoint(fromView: loc))
+                return
+            }
             guard loc.x > view.bounds.width / 2 else { continue }
             // Bomber targeting eats the touch: place the zone reticle,
             // release confirms the strike (moved drags the zone).
@@ -757,6 +1027,11 @@ final class GameScene: SKScene {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if sentryTurretTargeting, let sentryTurretTouch,
+           touches.contains(sentryTurretTouch), let view {
+            moveSentryReticle(to: convertPoint(fromView: sentryTurretTouch.location(in: view)))
+            return
+        }
         if bomberTargeting, let bomberTouch, touches.contains(bomberTouch),
            let view {
             moveBomberReticle(to: convertPoint(fromView: bomberTouch.location(in: view)))
@@ -767,6 +1042,12 @@ final class GameScene: SKScene {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if sentryTurretTargeting, let sentryTurretTouch,
+           touches.contains(sentryTurretTouch) {
+            self.sentryTurretTouch = nil
+            confirmSentryTurretPlacement()
+            return
+        }
         if bomberTargeting, let bomberTouch, touches.contains(bomberTouch) {
             self.bomberTouch = nil
             confirmBomberStrike()
@@ -776,6 +1057,12 @@ final class GameScene: SKScene {
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if sentryTurretTargeting, let sentryTurretTouch,
+           touches.contains(sentryTurretTouch) {
+            self.sentryTurretTouch = nil
+            cancelSentryTurretTargeting()
+            return
+        }
         if bomberTargeting, let bomberTouch, touches.contains(bomberTouch) {
             self.bomberTouch = nil
             cancelBomberTargeting()
@@ -797,6 +1084,7 @@ final class GameScene: SKScene {
         let len = max(1, hypot(dir.dx, dir.dy))
         dir = CGVector(dx: dir.dx / len, dy: dir.dy / len)
         aimDir = dir
+        aimPoint = target
         hero.aimToward(dir)
         updateAimDots(muzzle: muzzle, dir: dir)
     }
@@ -835,29 +1123,68 @@ final class GameScene: SKScene {
 
     private func updateShooting(dt: TimeInterval) {
         guard aimTouch != nil, hero.alive else { return }
-        // This gun is mid-reload, or the mag is dry (reload kicks in via
-        // updateReload): hold fire until rounds are back.
-        guard reloadingWeapon != heroWeapon,
-              mags[heroWeapon.rawValue] > 0 else { return }
+        // This gun is mid-reload: hold fire until rounds are back.
+        guard reloadingWeapon != heroWeapon else { return }
+        if mags[heroWeapon.rawValue] <= 0 {
+            // Dry mag: updateReload auto-reloads (or auto-switches) — a
+            // bone-dry finite gun just clicks (rate-limited in the engine).
+            if !heroWeapon.hasInfiniteAmmo, reserves[heroWeapon.rawValue] <= 0 {
+                SoundEngine.shared.dryFire()
+            }
+            return
+        }
         fireCooldown -= dt
         guard fireCooldown <= 0 else { return }
         fireCooldown = heroWeapon.cooldown
         fireBullet()
     }
 
-    /// Auto-switch: legacy no-op kept for call-site compat. Every gun now
-    /// draws from an endless reserve, so no gun can ever run bone-dry.
+    /// Bone-dry active gun (finite, mag + reserve empty): hop to the next
+    /// slotted gun that still has rounds so the hero never sits useless.
+    /// The Blaster always qualifies (endless), so a fallback exists
+    /// whenever the loadout includes it.
     @discardableResult
     private func autoSwitchWhenDry() -> Bool {
-        false
+        let gun = heroWeapon
+        guard !gun.hasInfiniteAmmo,
+              mags[gun.rawValue] == 0,
+              reserves[gun.rawValue] == 0,
+              reloadingWeapon != gun else { return false }
+        let slotted = LoadoutStore.loadout
+        guard slotted.count > 1,
+              let idx = slotted.firstIndex(of: gun) else { return false }
+        for step in 1..<slotted.count {
+            let candidate = slotted[(idx + step) % slotted.count]
+            if candidate.hasInfiniteAmmo
+                || mags[candidate.rawValue] + reserves[candidate.rawValue] > 0 {
+                heroWeapon = candidate
+                hero?.setWeapon(candidate)
+                fireCooldown = 0
+                if mags[candidate.rawValue] == 0 { startReload(gun: candidate) }
+                SoundEngine.shared.weaponSwitch()
+                return true
+            }
+        }
+        return false
     }
 
-    /// Reload sim: finishes the active reload to a full mag and
-    /// auto-reloads the dry active gun. Endless reserve — no stock to track.
+    /// Reload sim: finishes the active reload (drawing the finite reserve
+    /// down to top the mag up), auto-switches a bone-dry gun, and
+    /// auto-reloads the dry active gun when rounds remain. Frozen while
+    /// the hero is dead — ammo (mag + reserve) is preserved exactly as it
+    /// was at the moment of death, across the whole run.
     private func updateReload(dt: TimeInterval) {
-        // Finish the active reload: always refills to full.
+        guard hero.alive else { return }
+        // Finish the active reload: top the mag up from the reserve.
         if let gun = reloadingWeapon, sceneTime >= reloadEndsAt {
-            mags[gun.rawValue] = gun.magSize
+            if gun.hasInfiniteAmmo {
+                mags[gun.rawValue] = gun.magSize
+            } else {
+                let need = gun.magSize - mags[gun.rawValue]
+                let take = min(need, reserves[gun.rawValue])
+                mags[gun.rawValue] += take
+                reserves[gun.rawValue] -= take
+            }
             reloadingWeapon = nil
             reloadMidAt = -1
             SoundEngine.shared.reloadDone()
@@ -867,9 +1194,11 @@ final class GameScene: SKScene {
             reloadMidAt = -1
             SoundEngine.shared.reloadTick()
         }
-        // The dry active gun reloads on its own, even when not aiming.
+        // The dry active gun reloads on its own, even when not aiming —
+        // unless it's bone-dry, in which case another loaded gun takes over.
         if reloadingWeapon == nil,
-           mags[heroWeapon.rawValue] == 0 {
+           mags[heroWeapon.rawValue] == 0,
+           !autoSwitchWhenDry() {
             startReload(gun: heroWeapon)
         }
     }
@@ -891,24 +1220,49 @@ final class GameScene: SKScene {
             // Grenades arc from the aim line; rockets/weaves leave straight.
             var launchDir = dir
             var launchPos = muzzle
+            var shotSpeed = gun.launchSpeed
+            var shotLife = gun.bulletLife
+            var shotFuse = gun.fuseTime
             if gun.isGrenade {
-                let poor = CGVector(dx: dir.dx, dy: max(dir.dy, 0.25))
-                let len = max(0.01, hypot(poor.dx, poor.dy))
-                launchDir = CGVector(dx: poor.dx / len, dy: poor.dy / len)
-                launchPos = CGPoint(x: muzzle.x, y: max(muzzle.y, Balance.groundTopY + 20))
+                // Ballistic solve: the shell lands exactly on the aim point
+                // — near or far — arcing up and dropping in. Close targets
+                // get a short, steep drop instead of overshooting overhead.
+                let target = aimPoint == .zero
+                    ? CGPoint(x: muzzle.x + aimDir.dx * 400,
+                              y: muzzle.y + aimDir.dy * 400)
+                    : aimPoint
+                let dx = target.x - muzzle.x
+                let dy = target.y - muzzle.y
+                let g = gun.gravityPull
+                let flight = min(1.15, max(0.32, abs(dx) / 620))
+                let vx = dx / flight
+                let vy = (dy + 0.5 * g * flight * flight) / flight
+                let speed = max(1, hypot(vx, vy))
+                launchDir = CGVector(dx: vx / speed, dy: vy / speed)
+                shotSpeed = speed
+                shotLife = max(shotLife, TimeInterval(flight) + 0.6)
+                shotFuse = TimeInterval(flight) + 0.05
+            }
+            // Parallel outlets (Shredder triple barrel): pellets spawn
+            // side by side perpendicular to the aim line, all flying the
+            // same direction — three muzzles, three bolts, no fan.
+            if gun.barrelSpacing > 0, pellets > 1 {
+                let side = CGFloat(k) - CGFloat(pellets - 1) / 2
+                launchPos = CGPoint(x: launchPos.x - dir.dy * side * gun.barrelSpacing,
+                                    y: launchPos.y + dir.dx * side * gun.barrelSpacing)
             }
             let node = ProjectileFactory.heroProjectile(gun)
             node.position = launchPos
             node.zRotation = atan2(launchDir.dy, launchDir.dx)
             world.addChild(node)
-            var shell = Projectile(node: node, dir: launchDir, life: gun.bulletLife,
-                                   speed: gun.launchSpeed,
+            var shell = Projectile(node: node, dir: launchDir, life: shotLife,
+                                   speed: shotSpeed,
                                    damage: gun.damage + HeroUpgrades.damageBonus(heroId: heroId),
                                    team: .neutral)
             shell.thrust = gun.thrustAccel
             shell.gravity = gun.gravityPull
             shell.blast = gun.blastRadius
-            shell.fuse = gun.fuseTime
+            shell.fuse = shotFuse
             shell.bounces = gun.bounceCount
             shell.weaveAmp = gun.weaveAmp
             shell.weaveFreq = gun.weaveFreq
@@ -1522,6 +1876,18 @@ final class GameScene: SKScene {
                     target = d.position
                 }
             }
+            // Deployed sentries are shootable bodies too — enemies engage
+            // them, so a well-placed turret draws fire off the hero.
+            for s in sentryTurrets where s.alive && s.node.parent != nil {
+                let aim = CGPoint(x: s.node.position.x, y: s.node.position.y + 40)
+                let dist = e.kind.isMelee
+                    ? abs(aim.x - e.position.x)
+                    : hypot(aim.x - e.position.x, aim.y - e.position.y)
+                if dist < bestDist {
+                    bestDist = dist
+                    target = aim
+                }
+            }
             if target == nil {
                 if let tower = nearestTower(team: .player, toX: e.position.x) {
                     target = CGPoint(x: tower.node.position.x,
@@ -1685,6 +2051,15 @@ final class GameScene: SKScene {
             damageAlly(victim, amount: dmg)
             meleeImpact(at: victim.position)
             return
+        }
+        // Deployed sentry in axe reach — it's a body, chop it before towers.
+        if let idx = sentryIndex(at: CGPoint(x: e.position.x, y: e.position.y + 40)) {
+            let sentryX = sentryTurrets[idx].node.position.x
+            if abs(sentryX - e.position.x) <= reach {
+                damageSentry(at: idx, amount: dmg)
+                meleeImpact(at: CGPoint(x: sentryX, y: e.position.y))
+                return
+            }
         }
         // Player tower in axe reach (towers are ~60pt half-width).
         if let tower = nearestTower(team: .player, toX: e.position.x),
@@ -2853,6 +3228,7 @@ final class GameScene: SKScene {
     @discardableResult
     func startBomberTargeting() -> Bool {
         guard bomberUnlocked, bomberCooldownLeft <= 0, !bomberTargeting,
+              !sentryTurretTargeting,
               wonAt == nil, lostAt == nil else { return false }
         bomberTargeting = true
         releaseAimTouch()
@@ -3183,6 +3559,13 @@ final class GameScene: SKScene {
         let deathSpot = hero.position
         hero.die()
         hero.isHidden = true
+        // Freeze ammo exactly as it was: cancel any in-progress reload so
+        // the mag/reserve he died with is the mag/reserve he respawns with
+        // (updateReload also no-ops while dead).
+        if reloadingWeapon != nil {
+            reloadingWeapon = nil
+            reloadMidAt = -1
+        }
         // The droid dies with him (reborn on respawn).
         droid?.isHidden = true
         releaseAimTouch()
@@ -3436,6 +3819,10 @@ final class GameScene: SKScene {
             }
         case .enemy:
             if hitAlly(at: pt, amount: p.damage) { return true }
+            if let idx = sentryIndex(at: pt) {
+                damageSentry(at: idx, amount: p.damage)
+                return true
+            }
             if let idx = towerIndex(at: pt, team: .player) {
                 damageTower(at: idx, amount: p.damage)
                 return true
@@ -3479,6 +3866,13 @@ final class GameScene: SKScene {
         e.refreshHPBar()
         if !e.alive {
             money += e.reward
+            // Hero-gun kills bank a few rounds into the killing gun's reserve
+            // (capped at 2× its starting bank): finite guns stay fed by play.
+            if fromHero, !heroWeapon.hasInfiniteAmmo {
+                reserves[heroWeapon.rawValue] = min(
+                    heroWeapon.startReserve * 2,
+                    reserves[heroWeapon.rawValue] + heroWeapon.killAmmo)
+            }
             maybeSpawnDrop(at: e.position)
             if e.kind == .gnasher {
                 // Volatile rusher dies bursting: pale blast splashes the
@@ -3759,10 +4153,17 @@ final class GameScene: SKScene {
             packReady: heroPackArmed && hero.alive && heroHP < heroMaxHP,
             packAmount: HeroAddons.boosterHeal(
                 tier: HeroAddons.boosterTier(heroId: heroId)),
+            packOwned: HeroAddons.boosterTier(heroId: heroId) > 0,
             bomberLocked: !bomberUnlocked,
             bomberReady: bomberUnlocked && bomberCooldownLeft <= 0 && bomberRun == nil,
             bomberCooldown: bomberCooldownLeft,
             bomberTargeting: bomberTargeting,
+            sentryTurretLocked: !sentryTurretUnlocked,
+            sentryTurretReady: sentryTurretUnlocked && sentryTurretCooldownLeft <= 0
+                && sentryTurrets.filter({ $0.alive }).count < Balance.sentryTurretMaxAlive,
+            sentryTurretCooldown: sentryTurretCooldownLeft,
+            sentryTurretTargeting: sentryTurretTargeting,
+            sentryTurretCount: sentryTurrets.filter({ $0.alive }).count,
             money: money,
             allyXs: allies.filter { $0.alive }.map { $0.position.x },
             enemyXs: enemies.filter { $0.alive }.map { $0.position.x },
@@ -3779,12 +4180,13 @@ final class GameScene: SKScene {
         )
     }
 
-    // MARK: - Gun ammo readout (mag count only — every gun is endless).
-    // While reloading the box shows a fixed-width "REL" so the HUD never
-    // reflows between counts and the reload state.
+    // MARK: - Gun ammo readout. Finite guns show mag/reserve (e.g. 12/240);
+    // MARK: the Blaster (endless) shows its mag. While reloading the box
+    // MARK: shows a fixed-width "REL" so the HUD never reflows.
     private var ammoDisplayText: String {
         if reloadingWeapon == heroWeapon { return "REL" }
-        return "\(mags[heroWeapon.rawValue])"
+        if heroWeapon.hasInfiniteAmmo { return "\(mags[heroWeapon.rawValue])" }
+        return "\(mags[heroWeapon.rawValue])/\(reserves[heroWeapon.rawValue])"
     }
 
     // MARK: - Drops (dead enemies randomly leave ammo/health for the hero)
@@ -3797,18 +4199,34 @@ final class GameScene: SKScene {
     }
     private var drops: [Drop] = []
 
-    /// Rolls a drop at the dead enemy's spot. The overall chance never
-    /// changes (Balance.dropChance). Every gun runs an endless reserve,
-    /// so the table is health/money only — no ammo crates.
-    /// Full-HP heroes get money; otherwise health/money halves.
+    /// Rolls a drop at the dead enemy's spot. A rare diamond pickup rolls
+    /// independently of the normal table (~1.5% of kills, pays 10–25
+    /// diamonds). The normal table never changes its overall chance
+    /// (Balance.dropChance): a finite gun running low always draws ammo,
+    /// a finite gun in general draws it a third of the time, and
+    /// health/money halves the rest (full-HP heroes get money).
     private func maybeSpawnDrop(at pos: CGPoint) {
+        if Double.random(in: 0..<1) < Balance.diamondDropChance {
+            spawnDrop(kind: .diamond, at: pos)
+            return
+        }
         guard Double.random(in: 0..<1) < Balance.dropChance else { return }
+        let gun = heroWeapon
+        let lowAmmo = !gun.hasInfiniteAmmo
+            && reserves[gun.rawValue] < gun.magSize * 4
         let kind: DropKind
-        if heroHP >= heroMaxHP {
+        if lowAmmo || (!gun.hasInfiniteAmmo && Double.random(in: 0..<1) < 0.35) {
+            kind = .ammo
+        } else if heroHP >= heroMaxHP {
             kind = .money
         } else {
             kind = Bool.random() ? .health : .money
         }
+        spawnDrop(kind: kind, at: pos)
+    }
+
+    /// Places one pickup node at the clamped lane position and tracks it.
+    private func spawnDrop(kind: DropKind, at pos: CGPoint) {
         let node = makeDropNode(kind: kind)
         node.position = CGPoint(
             x: min(max(pos.x, 60), Balance.levelWidth - 60),
@@ -3832,6 +4250,8 @@ final class GameScene: SKScene {
             glowColor = SKColor(red: 1.0, green: 0.85, blue: 0.25, alpha: 1)
         case .money:
             glowColor = SKColor(red: 1.0, green: 0.65, blue: 0.15, alpha: 1)
+        case .diamond:
+            glowColor = SKColor(red: 0.35, green: 0.9, blue: 1.0, alpha: 1)
         }
         let glow = SKShapeNode(circleOfRadius: 17)
         glow.fillColor = glowColor.withAlphaComponent(0.25)
@@ -3879,20 +4299,35 @@ final class GameScene: SKScene {
                       color: SKColor(red: 0.3, green: 1.0, blue: 0.5, alpha: 1),
                       at: d.node.position)
         case .ammo:
-            // Legacy ammo crates (pre-endless-reserve saves): top up the
-            // active mag instead of touching a reserve that no longer exists.
-            mags[heroWeapon.rawValue] = heroWeapon.magSize
-            if reloadingWeapon == heroWeapon {
-                reloadingWeapon = nil
-                reloadMidAt = -1
+            // Banks killAmmo × dropAmmoMultiplier rounds into the active
+            // gun's reserve (capped at 2× its starting bank) — a dry gun
+            // auto-reloads on the next frame now that rounds exist again.
+            let amount = heroWeapon.killAmmo * Balance.dropAmmoMultiplier
+            if heroWeapon.hasInfiniteAmmo {
+                mags[heroWeapon.rawValue] = heroWeapon.magSize
+                if reloadingWeapon == heroWeapon {
+                    reloadingWeapon = nil
+                    reloadMidAt = -1
+                }
+            } else {
+                reserves[heroWeapon.rawValue] = min(
+                    heroWeapon.startReserve * 2,
+                    reserves[heroWeapon.rawValue] + amount)
             }
-            floatText("+MAG",
+            floatText("+\(amount) AMMO",
                       color: SKColor(red: 1.0, green: 0.85, blue: 0.3, alpha: 1),
                       at: d.node.position)
         case .money:
             money += Balance.dropMoney
             floatText("+\(Balance.dropMoney)",
                       color: SKColor(red: 1.0, green: 0.75, blue: 0.25, alpha: 1),
+                      at: d.node.position)
+        case .diamond:
+            // Rare pickup: a handful of wallet diamonds (10–25).
+            let amount = Int.random(in: Balance.diamondDropMin...Balance.diamondDropMax)
+            WalletStore.shared.earn(amount)
+            floatText("+\(amount) ◆",
+                      color: SKColor(red: 0.45, green: 0.95, blue: 1.0, alpha: 1),
                       at: d.node.position)
         }
         let puff = ProjectileFactory.makeImpactPuff()

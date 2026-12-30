@@ -34,6 +34,7 @@ final class DailyDealStore: ObservableObject {
     ]
 
     private static let popupKey = "dailydeal.lastPopupDay"
+    private static let launchCountKey = "dailydeal.appLaunchCount"
     private static let refDay: Int = {
         var cal = Calendar.current
         cal.timeZone = .current
@@ -42,6 +43,7 @@ final class DailyDealStore: ObservableObject {
     }()
 
     @Published private(set) var today: DailyDeal
+    private var recordedLaunchThisSession = false
 
     private init() {
         today = Self.deal(for: Date())
@@ -62,6 +64,15 @@ final class DailyDealStore: ObservableObject {
         if fresh != today { today = fresh }
     }
 
+    /// Counts one app launch, even if the main menu reappears during the
+    /// same session. The first launch is reserved for onboarding.
+    func recordAppLaunch() {
+        guard !recordedLaunchThisSession else { return }
+        recordedLaunchThisSession = true
+        let count = UserDefaults.standard.integer(forKey: Self.launchCountKey)
+        UserDefaults.standard.set(count + 1, forKey: Self.launchCountKey)
+    }
+
     // MARK: - Popup (once per calendar day)
 
     private static func dayString(_ date: Date) -> String {
@@ -72,7 +83,8 @@ final class DailyDealStore: ObservableObject {
     }
 
     var shouldShowPopup: Bool {
-        UserDefaults.standard.string(forKey: Self.popupKey) != Self.dayString(Date())
+        guard UserDefaults.standard.integer(forKey: Self.launchCountKey) >= 2 else { return false }
+        return UserDefaults.standard.string(forKey: Self.popupKey) != Self.dayString(Date())
     }
 
     func markPopupSeen() {

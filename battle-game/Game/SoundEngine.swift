@@ -1,14 +1,16 @@
 import AVFoundation
 import UIKit
 
-/// Procedural sound engine — zero audio assets, everything is synthesized
-/// once into PCM buffers (retro dusk-arcade voice: zaps, booms, clicks).
+/// Procedural sound engine — every SFX voice is synthesized once into
+/// PCM buffers (retro dusk-arcade voice: zaps, booms, clicks), while
+/// music comes from the shipped Sound/*.mp3 soundtracks (menu radio +
+/// battle track, see below).
 ///
 /// Usage: `SoundEngine.shared.heroShot(.blaster)`, `.explosionBig()`, etc.
 /// Respects the Settings SFX toggle (`settings.sfx`, same key as
 /// `SettingsStore`) and rate-limits each voice so scatter fans and tower
 /// volleys can't stack into clipping.
-final class SoundEngine {
+final class SoundEngine: NSObject {
 
     static let shared = SoundEngine()
 
@@ -24,7 +26,7 @@ final class SoundEngine {
 
     /// Master SFX level from Settings (0...1), applied to every voice.
     var sfxVolume: Float {
-        if UserDefaults.standard.object(forKey: sfxVolumeKey) == nil { return 0.8 }
+        if UserDefaults.standard.object(forKey: sfxVolumeKey) == nil { return 0.5 }
         return Float(min(1, max(0, UserDefaults.standard.double(forKey: sfxVolumeKey))))
     }
 
@@ -36,7 +38,16 @@ final class SoundEngine {
     private var buffers: [Voice: AVAudioPCMBuffer] = [:]
     private var lastPlay: [Voice: Double] = [:]
     private var built = false
+    private var startupInProgress = false
+    private var startupComplete = false
+    private var startupCompletions: [() -> Void] = []
     private let lock = NSLock()
+    /// Synthesis, audio graph startup, and file decoding must never hold up
+    /// SwiftUI navigation or a SpriteKit frame.
+    private let audioPreparationQueue = DispatchQueue(
+        label: "com.battleofemra.audio-preparation",
+        qos: .userInitiated
+    )
 
     private let sampleRate = 22050.0
 
@@ -60,7 +71,9 @@ final class SoundEngine {
         AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)
     }
 
-    private init() {}
+    private override init() {
+        super.init()
+    }
 
     // MARK: - Public voices
 
@@ -152,31 +165,354 @@ final class SoundEngine {
     /// Victory sting: triumphant major run over a war-drum thump.
     func victory() { play(.victory, volume: 0.70) }
 
-    // MARK: - Battle music (procedural driving rock, zero assets)
+    // MARK: - File soundtracks (menu radio + battle track)
+
+    /// The title theme is exclusive to the menu. These three battle tracks
+    /// rotate during gameplay.
+    private static let menuTrack = "main_menu"
+    private static let gameplayTracks = [
+        "gameplay1",
+        "gameplay2",
+        "gameplay3"
+    ]
+
+    private enum SoundtrackMode { case menu, battle }
+
+    /// One open music file, streamed in small PCM chunks through the
+    /// engine so memory stays flat and playback never touches the UI thread.
+    private struct MusicStream {
+        var file: AVAudioFile
+        var totalFrames: AVAudioFramePosition
+        /// -1 = loop forever (menu theme), 0 = advance the battle playlist.
+        var loops: Int
+    }
+
+    /// Music streams through the shared AVAudioEngine on purpose: its
+    /// realtime render thread keeps sounding even while the UI thread
+    /// stalls (AVAudioPlayer's run-loop-serviced buffering was what tore
+    /// during the first mission-briefing transition).
+    /// Chunk reads + scheduling serialize on this queue; two chunks stay
+    /// scheduled ahead so loop seams never underrun.
+    private let musicSchedulerQueue = DispatchQueue(
+        label: "com.battleofemra.music-scheduler",
+        qos: .userInitiated
+    )
+    /// Seconds of PCM per scheduled chunk.
+    private static let musicChunkSeconds: Double = 2.0
+
+    private var soundtrackMode: SoundtrackMode?
+    private var soundtrackTrack: String?
+    private var soundtrackPlaying = false
+    /// Start already dispatched (prevents double-scheduling when start is
+    /// called twice before the first queue block runs).
+    private var soundtrackStarting = false
+    private var soundtrackPendingMode: SoundtrackMode?
+    private var soundtrackRequestID = 0
+    private var musicStream: MusicStream?
+    /// Chunks scheduled on the node but not yet consumed (pipeline depth).
+    private var musicPendingChunks = 0
+    /// Format the streaming node is currently wired with.
+    private var musicNodeFormat: AVAudioFormat?
+    /// A battle session owns the music (set when a battle track starts,
+    /// cleared only on level exit). Lets syncMusic tell battle apart
+    /// from menus after a disable/enable toggle.
+    private var battleActive = false
+    /// Gameplay tracks are shuffled without repeats, then reshuffled.
+    /// Lock-protected: the playlist can advance from any audio queue.
+    private var gameplayTrackQueue: [String] = []
+
+    private static func soundtrackURL(for track: String) -> URL? {
+        if let url = Bundle.main.url(forResource: track, withExtension: "mp3",
+                                      subdirectory: "Sound") { return url }
+        if let url = Bundle.main.url(forResource: track, withExtension: "mp3") { return url }
+        if let url = Bundle.main.url(forResource: track, withExtension: "m4a",
+                                      subdirectory: "Sound") { return url }
+        return Bundle.main.url(forResource: track, withExtension: "m4a")
+    }
+
+    private func nextGameplayTrack(excluding current: String?) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        if gameplayTrackQueue.isEmpty {
+            gameplayTrackQueue = Self.gameplayTracks.shuffled()
+            if gameplayTrackQueue.count > 1, gameplayTrackQueue.first == current {
+                gameplayTrackQueue.append(gameplayTrackQueue.removeFirst())
+            }
+        }
+        return gameplayTrackQueue.removeFirst()
+    }
+
+    /// Starts one track streaming through the engine. Thread-safe: the
+    /// file opens on the audio preparation queue, chunk reads + scheduling
+    /// serialize on the music scheduler queue — the UI thread is never
+    /// involved, so navigation stalls can't tear the music.
+    private func playSoundtrackTrack(_ track: String, loops: Int) {
+        guard let url = Self.soundtrackURL(for: track) else { return }
+        lock.lock()
+        soundtrackRequestID += 1
+        let requestID = soundtrackRequestID
+        soundtrackTrack = track
+        soundtrackPlaying = true // pending open counts as active
+        musicStream = nil
+        musicPendingChunks = 0
+        let node = musicNode
+        lock.unlock()
+        // Clear whatever the previous stream left scheduled, in order.
+        musicSchedulerQueue.async { node?.stop() }
+
+        audioPreparationQueue.async { [weak self] in
+            guard let self else { return }
+            let file: AVAudioFile
+            do {
+                file = try AVAudioFile(forReading: url)
+            } catch {
+                self.lock.lock()
+                if self.soundtrackRequestID == requestID {
+                    self.soundtrackTrack = nil
+                    self.soundtrackPlaying = false
+                }
+                self.lock.unlock()
+                return
+            }
+            self.attachMusicNodeIfNeeded(format: file.processingFormat)
+            self.lock.lock()
+            guard self.soundtrackRequestID == requestID else {
+                self.lock.unlock()
+                return
+            }
+            self.musicStream = MusicStream(file: file, totalFrames: file.length,
+                                           loops: loops)
+            let node = self.musicNode
+            self.lock.unlock()
+            guard let node else { return }
+
+            self.musicSchedulerQueue.async { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                let paused = self.musicPaused
+                self.lock.unlock()
+                if !paused { node.play() }
+                self.topUpMusicPipeline(requestID: requestID, node: node)
+            }
+        }
+    }
+
+    /// Wires the streaming node to the engine mixer, rewiring only when the
+    /// file's format actually changes.
+    private func attachMusicNodeIfNeeded(format: AVAudioFormat) {
+        lock.lock()
+        let existing = musicNode
+        let connectedFormat = musicNodeFormat
+        lock.unlock()
+
+        if let node = existing {
+            guard connectedFormat != format else { return }
+            lock.lock()
+            musicNodeFormat = format
+            lock.unlock()
+            engine.disconnectNodeOutput(node)
+            engine.connect(node, to: engine.mainMixerNode, format: format)
+            return
+        }
+        let node = AVAudioPlayerNode()
+        node.volume = musicVolume
+        lock.lock()
+        musicNode = node
+        musicNodeFormat = format
+        lock.unlock()
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+    }
+
+    /// Keeps two chunks scheduled ahead of the play head so chunk seams
+    /// (and the file-end loop wrap) never underrun. Serialized on the
+    /// music scheduler queue.
+    private func topUpMusicPipeline(requestID: Int, node: AVAudioPlayerNode) {
+        lock.lock()
+        guard requestID == soundtrackRequestID else {
+            lock.unlock()
+            return
+        }
+        let pending = musicPendingChunks
+        lock.unlock()
+        guard pending < 2 else { return }
+
+        guard let buffer = readMusicChunk(requestID: requestID) else {
+            finishMusicStream(requestID: requestID, node: node)
+            return
+        }
+        lock.lock()
+        musicPendingChunks += 1
+        lock.unlock()
+        node.scheduleBuffer(buffer) { [weak self] in
+            guard let self else { return }
+            // Completion fires on an internal queue — hop to the scheduler.
+            self.musicSchedulerQueue.async { [weak self] in
+                guard let self else { return }
+                self.lock.lock()
+                self.musicPendingChunks = max(0, self.musicPendingChunks - 1)
+                let current = self.soundtrackRequestID
+                self.lock.unlock()
+                guard current == requestID else { return }
+                self.topUpMusicPipeline(requestID: requestID, node: node)
+            }
+        }
+        topUpMusicPipeline(requestID: requestID, node: node)
+    }
+
+    /// Reads the next PCM chunk from the open stream file, or nil at the
+    /// end of the file (or when the request was superseded).
+    private func readMusicChunk(requestID: Int) -> AVAudioPCMBuffer? {
+        lock.lock()
+        guard requestID == soundtrackRequestID, let stream = musicStream else {
+            lock.unlock()
+            return nil
+        }
+        let file = stream.file
+        let total = stream.totalFrames
+        lock.unlock()
+
+        let remaining = total - file.framePosition
+        guard remaining > 0 else { return nil }
+        let sampleRate = file.processingFormat.sampleRate
+        let chunkFrames = AVAudioFrameCount(
+            min(remaining, AVAudioFramePosition(sampleRate * Self.musicChunkSeconds)))
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat,
+                                            frameCapacity: chunkFrames) else {
+            return nil
+        }
+        do {
+            try file.read(into: buffer, frameCount: chunkFrames)
+        } catch {
+            return nil
+        }
+        return buffer
+    }
+
+    /// File end reached: loop (menu) or advance the shuffled playlist
+    /// (battle). Runs on the music scheduler queue.
+    private func finishMusicStream(requestID: Int, node: AVAudioPlayerNode) {
+        lock.lock()
+        guard requestID == soundtrackRequestID, var stream = musicStream else {
+            lock.unlock()
+            return
+        }
+        let mode = soundtrackMode
+        let current = soundtrackTrack
+        if stream.loops != 0 {
+            if stream.loops > 0 { stream.loops -= 1 }
+            stream.file.framePosition = 0
+            musicStream = stream
+            lock.unlock()
+            topUpMusicPipeline(requestID: requestID, node: node)
+            return
+        }
+        musicStream = nil
+        lock.unlock()
+
+        if mode == .battle, musicEnabled {
+            playSoundtrackTrack(nextGameplayTrack(excluding: current), loops: 0)
+        } else {
+            lock.lock()
+            soundtrackPlaying = false
+            lock.unlock()
+        }
+    }
+
+    /// Stops the soundtrack dead. Thread-safe; node work runs on the
+    /// scheduler queue so it can never race a chunk read.
+    private func stopSoundtrack() {
+        lock.lock()
+        soundtrackMode = nil
+        soundtrackTrack = nil
+        soundtrackPlaying = false
+        soundtrackStarting = false
+        soundtrackPendingMode = nil
+        soundtrackRequestID += 1
+        musicStream = nil
+        musicPendingChunks = 0
+        let node = musicNode
+        lock.unlock()
+        musicSchedulerQueue.async { node?.stop() }
+    }
+
+    /// Menu theme: only `main_menu.mp3` is played, looping for the time
+    /// spent in the menu/map. Idempotent while already playing.
+    func startMenuMusic() {
+        lock.lock()
+        if soundtrackMode == .menu, soundtrackPlaying {
+            lock.unlock()
+            return
+        }
+        if soundtrackStarting, soundtrackPendingMode == .menu {
+            lock.unlock()
+            return
+        }
+        if soundtrackMode != .menu || !soundtrackPlaying {
+            soundtrackStarting = true
+            soundtrackPendingMode = .menu
+            battleActive = false
+        }
+        lock.unlock()
+        prepareAudio { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let shouldStartMenu = self.soundtrackPendingMode == .menu
+            self.lock.unlock()
+            guard shouldStartMenu else { return }
+            guard self.musicEnabled else {
+                self.lock.lock()
+                self.soundtrackStarting = false
+                self.soundtrackPendingMode = nil
+                self.lock.unlock()
+                return
+            }
+            self.lock.lock()
+            self.soundtrackMode = .menu
+            self.soundtrackPendingMode = nil
+            self.lock.unlock()
+            self.playSoundtrackTrack(Self.menuTrack, loops: -1)
+            self.lock.lock()
+            self.soundtrackStarting = false
+            self.battleActive = false
+            self.musicOn = false
+            self.lock.unlock()
+        }
+    }
+
+    // MARK: - Gameplay music (file track rotation)
 
     var musicEnabled: Bool {
         if UserDefaults.standard.object(forKey: "settings.music") == nil { return true }
         return UserDefaults.standard.bool(forKey: "settings.music")
     }
 
-    /// Music level from Settings (0...1), scaled by the mix headroom so the
-    /// loop sits under gunfire.
+    /// Music level from Settings (0...1), kept intentionally quiet beneath
+    /// gameplay effects and menu interaction.
     private var musicVolume: Float {
         let key = "settings.musicVolume"
-        if UserDefaults.standard.object(forKey: key) == nil { return 0.7 * 0.42 }
+        if UserDefaults.standard.object(forKey: key) == nil { return 0.7 * 0.25 }
         let raw = Float(min(1, max(0, UserDefaults.standard.double(forKey: key))))
-        return raw * 0.42
+        return raw * 0.25
     }
 
-    /// Live-updates the playing loop after a volume slider drag.
+    /// Live-updates music after a volume slider drag — and hard-stops the
+    /// soundtrack the moment the toggle goes off.
     func applyVolumes() {
         lock.lock()
-        defer { lock.unlock() }
-        musicNode?.volume = musicVolume
+        let node = musicNode
+        let vol = musicVolume
+        let enabled = musicEnabled
+        lock.unlock()
+        node?.volume = vol
+        if !enabled {
+            stopBattleMusic()
+        }
     }
 
+    /// Streaming music node on the shared engine (attached lazily on the
+    /// first track, rewired per file format).
     private var musicNode: AVAudioPlayerNode?
-    private var musicLoop: AVAudioPCMBuffer?
     private var musicOn = false
     /// True while the battle loop is paused (node.pause) instead of
     /// stopped — resume continues mid-bar instead of rescheduling.
@@ -186,82 +522,106 @@ final class SoundEngine {
     /// departed level.
     private var audioEpoch = 0
 
-    /// Starts the battle loop (idempotent while playing). Safe to call on
-    /// every level start: a stopped node gets its loop buffer re-scheduled
-    /// (`stop()` clears a node's queue, so replaying without rescheduling
-    /// would be silence — that's what broke restarts). Also resumes a
-    /// paused loop instead of rescheduling it.
+    /// Starts the gameplay playlist (idempotent while playing). A fresh
+    /// battle picks from the gameplay-only shuffle; pausing and restarting
+    /// within a level resumes/continues without layering tracks.
     func startBattleMusic() {
+        lock.lock()
+        battleActive = true
+        lock.unlock()
         guard musicEnabled else { return }
         lock.lock()
         let on = musicOn
         let paused = musicPaused
+        let alreadyStartingBattle = soundtrackStarting && soundtrackPendingMode == .battle
+        if !on, !alreadyStartingBattle {
+            soundtrackStarting = true
+            soundtrackPendingMode = .battle
+            battleActive = true
+        }
         lock.unlock()
         if on {
             if paused { resumeBattleMusic() }
             return
         }
-        ensureStarted()
-        lock.lock()
-        if musicNode == nil {
-            lock.unlock()
-            guard let loop = buildBattleLoop() else { return }
-            lock.lock()
-            let node = AVAudioPlayerNode()
-            engine.attach(node)
-            engine.connect(node, to: engine.mainMixerNode, format: renderFormat)
-            node.volume = musicVolume
-            musicNode = node
-            musicLoop = loop
+        if alreadyStartingBattle { return }
+        prepareAudio { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let shouldStartBattle = self.soundtrackPendingMode == .battle
+            self.lock.unlock()
+            guard shouldStartBattle else { return }
+            guard self.musicEnabled else {
+                self.lock.lock()
+                self.soundtrackStarting = false
+                self.soundtrackPendingMode = nil
+                self.battleActive = false
+                self.lock.unlock()
+                return
+            }
+            self.lock.lock()
+            let current = self.soundtrackTrack
+            let stillBattle = self.battleActive
+            self.lock.unlock()
+            guard stillBattle else {
+                self.lock.lock()
+                self.soundtrackStarting = false
+                self.soundtrackPendingMode = nil
+                self.lock.unlock()
+                return
+            }
+            self.lock.lock()
+            self.soundtrackMode = .battle
+            self.soundtrackPendingMode = nil
+            self.lock.unlock()
+            self.playSoundtrackTrack(self.nextGameplayTrack(excluding: current), loops: 0)
+            self.lock.lock()
+            self.musicOn = true
+            self.musicPaused = false
+            self.soundtrackStarting = false
+            self.lock.unlock()
         }
-        let node = musicNode
-        let loop = musicLoop
-        lock.unlock()
-        if let node, let loop {
-            node.scheduleBuffer(loop, at: nil, options: .loops)
-            node.play()
-        }
-        lock.lock()
-        musicOn = true
-        musicPaused = false
-        lock.unlock()
     }
 
+    /// Stops the battle track (menu radio stays stopped too — the level
+    /// is still in charge until stopAllBattleAudio hands back to menus).
     func stopBattleMusic() {
         lock.lock()
-        defer { lock.unlock() }
-        musicNode?.stop()
         musicOn = false
         musicPaused = false
+        lock.unlock()
+        stopSoundtrack()
     }
 
-    /// Pauses the battle loop mid-bar (position preserved for resume).
-    /// No-op unless the loop is currently playing.
+    /// Pauses the battle track mid-song (position preserved for resume).
+    /// No-op unless the track is currently playing.
     func pauseBattleMusic() {
         lock.lock()
-        let node = musicNode
         let on = musicOn
         let paused = musicPaused
         lock.unlock()
         guard on, !paused else { return }
-        node?.pause()
         lock.lock()
         musicPaused = true
+        soundtrackPlaying = false
+        let node = musicNode
         lock.unlock()
+        musicSchedulerQueue.async { node?.pause() }
     }
 
-    /// Resumes a paused battle loop. No-op unless paused.
+    /// Resumes a paused battle track. No-op unless paused.
     func resumeBattleMusic() {
         lock.lock()
-        let node = musicNode
         let on = musicOn
         let paused = musicPaused
         lock.unlock()
-        guard on, paused, let node else { return }
-        node.play()
+        guard on, paused else { return }
         lock.lock()
         musicPaused = false
+        soundtrackPlaying = true
+        let node = musicNode
         lock.unlock()
+        musicSchedulerQueue.async { node?.play() }
     }
 
     /// Cuts every in-flight SFX one-shot and cancels pending delayed
@@ -275,43 +635,42 @@ final class SoundEngine {
         for node in nodes { node.stop() }
     }
 
-    /// Full pause freeze for menus, intel cards, win/defeat cards: music
-    /// pauses mid-bar, every SFX tail is cut, delayed tails cancelled.
-    /// UI taps still play after this (menus stay clicky) — they schedule
-    /// fresh on the cleared pool.
+    /// Pause/menu freeze: cut active SFX and delayed tails while the
+    /// background music keeps playing. Fresh UI taps can still sound.
     func pauseBattleAudio() {
-        pauseBattleMusic()
         stopBattleSFX()
     }
 
-    /// Undo of pauseBattleAudio: resumes the loop if it was paused.
-    /// SFX one-shots stay cut (they were momentary by design).
+    /// Music never pauses with the simulation, so there is nothing to resume.
     func resumeBattleAudio() {
-        resumeBattleMusic()
+        // Intentionally empty: the soundtrack runs beneath pause overlays.
     }
 
     /// Hard stop when leaving the level (quit, map, continue, disappear):
-    /// music stopped + every SFX tail cut + delayed tails cancelled so
-    /// nothing leaks into the menu or the next scene.
+    /// battle track stopped + every SFX tail cut + delayed tails cancelled
+    /// so nothing leaks into the menu — then the menu radio takes over.
     func stopAllBattleAudio() {
         lock.lock()
         audioEpoch += 1
         let nodes = players
-        let music = musicNode
-        lock.unlock()
-        music?.stop()
-        for node in nodes { node.stop() }
-        lock.lock()
         musicOn = false
         musicPaused = false
+        battleActive = false
         lock.unlock()
+        for node in nodes { node.stop() }
+        stopSoundtrack()
+        startMenuMusic()
     }
 
-    /// Poll-friendly toggle sync (the scene calls this ~1/sec): starts the
-    /// loop if the user flipped music on mid-battle, stops it if off.
+    /// Poll-friendly toggle sync (the scene calls this ~1/sec, Settings
+    /// calls it on the music toggle): battle keeps its track, menus keep
+    /// the radio; flipping music on starts the right one, off stops all.
     func syncMusic() {
         if musicEnabled {
-            startBattleMusic()
+            lock.lock()
+            let battle = battleActive
+            lock.unlock()
+            if battle { startBattleMusic() } else { startMenuMusic() }
         } else {
             stopBattleMusic()
         }
@@ -520,6 +879,15 @@ final class SoundEngine {
     private func play(_ voice: Voice, volume: Float, at x: CGFloat? = nil) {
         guard sfxEnabled else { return }
         lock.lock()
+        let isPrepared = startupComplete
+        lock.unlock()
+        guard isPrepared else {
+            prepareAudio { [weak self] in
+                self?.play(voice, volume: volume, at: x)
+            }
+            return
+        }
+        lock.lock()
         let now = CFAbsoluteTimeGetCurrent()
         if let last = lastPlay[voice], now - last < voice.minInterval {
             lock.unlock()
@@ -543,7 +911,6 @@ final class SoundEngine {
             pan = min(1, max(-1, Float((x - lx) / 700)))
         }
 
-        ensureStarted()
         guard let buffer = buffer(for: voice) else { return }
         // Near-identical repeats: real firearms don't wander in pitch, so
         // keep the wander tiny on guns (rate also stretches time) and let
@@ -574,13 +941,42 @@ final class SoundEngine {
 
     // MARK: - Startup
 
-    /// Pre-spins the engine off the main thread (session activation +
-    /// buffer synthesis + `engine.start()` cost ~100ms+ on first use).
-    /// Call from the main menu's `.task` so the first real tap — DEPLOY —
-    /// never eats that hitch inside the navigation push.
+    /// Prepares the audio graph and synthesized SFX away from the UI thread.
+    /// The main menu calls this early so deployment never waits for audio.
     func warmUp() {
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            self?.ensureStarted()
+        prepareAudio()
+    }
+
+    /// Coalesces concurrent callers behind one background startup. Actions
+    /// that arrive before warm-up finishes resume on main when the engine is
+    /// ready rather than building buffers during a navigation transition.
+    private func prepareAudio(completion: (() -> Void)? = nil) {
+        lock.lock()
+        if startupComplete {
+            lock.unlock()
+            if let completion { DispatchQueue.main.async(execute: completion) }
+            return
+        }
+        if let completion { startupCompletions.append(completion) }
+        guard !startupInProgress else {
+            lock.unlock()
+            return
+        }
+        startupInProgress = true
+        lock.unlock()
+
+        audioPreparationQueue.async { [weak self] in
+            guard let self else { return }
+            self.ensureStarted()
+            self.lock.lock()
+            self.startupComplete = true
+            self.startupInProgress = false
+            let completions = self.startupCompletions
+            self.startupCompletions.removeAll()
+            self.lock.unlock()
+            DispatchQueue.main.async {
+                completions.forEach { $0() }
+            }
         }
     }
 

@@ -30,7 +30,7 @@ final class SettingsStore: ObservableObject {
         musicEnabled = bool("settings.music", true)
         musicVolume = double("settings.musicVolume", 0.7)
         sfxEnabled = bool("settings.sfx", true)
-        sfxVolume = double("settings.sfxVolume", 0.8)
+        sfxVolume = double("settings.sfxVolume", 0.5)
         hapticsEnabled = bool("settings.haptics", true)
         particlesEnabled = bool("settings.particles", true)
         weatherEnabled = bool("settings.weather", true)
@@ -51,7 +51,7 @@ final class SettingsStore: ObservableObject {
         musicEnabled = true
         musicVolume = 0.7
         sfxEnabled = true
-        sfxVolume = 0.8
+        sfxVolume = 0.5
         hapticsEnabled = true
         particlesEnabled = true
         weatherEnabled = true

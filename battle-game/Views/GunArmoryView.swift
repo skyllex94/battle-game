@@ -418,7 +418,7 @@ private struct ShowcaseCard: View {
                     .tracking(2)
                     .foregroundStyle(.yellow)
                 Spacer()
-                Text("\(gun.magSize) / MAG · ∞")
+                Text(gun.ammoLine)
                     .font(.system(size: 10, weight: .black, design: .monospaced))
                     .foregroundStyle(.cyan)
             }
@@ -647,7 +647,7 @@ private struct GunTileFooter: View {
                     .disabled(!affordable)
                 }
             } else {
-                Text("\(gun.magSize) / MAG · ∞")
+                Text(gun.ammoLine)
                     .font(.system(size: 9, weight: .black, design: .monospaced))
                     .foregroundStyle(.cyan)
                 Spacer()
@@ -713,7 +713,7 @@ private struct GunBuyConfirmCard: View {
             StatPips(label: "RNG", value: Int(gun.maxRange),
                      maxValue: Int(HeroWeapon.maxRangeValue), color: .green, compact: true)
             RofPips(rate: gun.fireRate)
-            Text("\(gun.magSize) / MAG · ∞ RESERVE")
+            Text(gun.ammoLine)
                 .font(.system(size: 9, weight: .black, design: .monospaced))
                 .foregroundStyle(.cyan)
             Text("Buy this gun for \(gun.diamondCost) diamonds?")

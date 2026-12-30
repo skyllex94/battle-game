@@ -41,10 +41,16 @@ struct MainMenuView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack(spacing: 6) {
                                 Rectangle().fill(.cyan).frame(width: 8, height: 8)
-                                Text("BATTLE OF EMRA // SECTOR 01")
+                                Text("SECTOR 01")
                                     .font(.system(size: 11, weight: .black, design: .monospaced))
                                     .tracking(2)
                                     .foregroundStyle(.cyan)
+                            }
+                            // Pixel divider: line — diamond — line.
+                            HStack(spacing: 6) {
+                                Rectangle().fill(.cyan.opacity(0.6)).frame(width: 52, height: 2)
+                                Rectangle().fill(.cyan).frame(width: 8, height: 8)
+                                Rectangle().fill(.cyan.opacity(0.6)).frame(width: 52, height: 2)
                             }
                             Text("BATTLE")
                                 .font(.system(size: 52, weight: .black, design: .monospaced))
@@ -63,9 +69,12 @@ struct MainMenuView: View {
                                 Rectangle().fill(.cyan).frame(width: 8, height: 8)
                                 Rectangle().fill(.cyan.opacity(0.6)).frame(width: 52, height: 2)
                             }
-                            Text("Hero-led lane battler — hold the line, push mid, break their HQ.")
+                            Text("They came from the stars and took our second home. We crossed solar systems to build it - now we march to take it back.")
                                 .font(.system(size: 13, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.white.opacity(0.85))
+                                .lineSpacing(2)
+                                .frame(maxWidth: 420, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
                             Text(blink ? "▶ TAP CAMPAIGN TO TAKE BACK EMRA" : "  TAP CAMPAIGN TO TAKE BACK EMRA")
                                 .font(.system(size: 11, weight: .black, design: .monospaced))
                                 .tracking(1)
@@ -76,10 +85,6 @@ struct MainMenuView: View {
                                     }
                                 }
                             Spacer()
-                            Text("35 REGIONS • 12 HEROES • BLUE VS RED")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .tracking(1)
-                                .foregroundStyle(.white.opacity(0.55))
                         }
                         .padding(28)
 
@@ -105,20 +110,8 @@ struct MainMenuView: View {
                                 SoundEngine.shared.uiTap()
                                 path.append(Route.shop)
                             } label: {
-                                ZStack(alignment: .topTrailing) {
-                                    PixelCommandButton(title: "SHOP", systemIcon: "diamond.fill",
-                                                       style: .ghost)
-                                    // Persistent deal badge — mirrors the
-                                    // daily-deal popup so the offer survives
-                                    // dismissal and stays visible in-shop too.
-                                    Text("DEAL")
-                                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                                        .tracking(1)
-                                        .foregroundStyle(.black)
-                                        .padding(.horizontal, 6).padding(.vertical, 2)
-                                        .background(.yellow)
-                                        .offset(x: 6, y: -8)
-                                }
+                                PixelCommandButton(title: "SHOP", systemIcon: "bag.fill",
+                                                   style: .ghost)
                             }
                             Button {
                                 SoundEngine.shared.uiTap()
@@ -133,14 +126,6 @@ struct MainMenuView: View {
                             } label: {
                                 PixelCommandButton(title: "ABOUT", systemIcon: "info.circle.fill",
                                                    style: .ghost)
-                            }
-                            HStack(spacing: 6) {
-                                Rectangle().fill(.white.opacity(0.25)).frame(width: 30, height: 2)
-                                Text("v1.0 • BATTLE OF EMRA")
-                                    .font(.system(size: 9, weight: .bold, design: .monospaced))
-                                    .tracking(1)
-                                    .foregroundStyle(.white.opacity(0.45))
-                                Rectangle().fill(.white.opacity(0.25)).frame(width: 30, height: 2)
                             }
                         }
                         .padding(28)
@@ -158,12 +143,23 @@ struct MainMenuView: View {
                 }.value
             }
             .onAppear {
-                // Delayed once-daily deal popup: lets the menu settle
-                // first (~1.2s) instead of slamming on launch frame.
-                DailyDealStore.shared.refresh()
+                // Menu soundtrack: shuffles the shipped tracks (idempotent
+                // — already-playing radio is left alone). Delayed deal
+                // popup lets the menu settle first (~1.2s) instead of
+                // slamming on launch frame.
+                SoundEngine.shared.startMenuMusic()
+                let deals = DailyDealStore.shared
+                deals.recordAppLaunch()
+                deals.refresh()
+                // Start assembling the next mission's animated briefing
+                // backdrop while the player is still in the menu.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    LevelDetailDioramaCache.shared.preload(
+                        levelId: CampaignData.unlockedLevel)
+                }
                 Task {
                     try? await Task.sleep(nanoseconds: 1_200_000_000)
-                    if DailyDealStore.shared.shouldShowPopup {
+                    if deals.shouldShowPopup {
                         Haptics.shopTap()
                         withAnimation(.spring(response: 0.45, dampingFraction: 0.8)) {
                             showDealPopup = true

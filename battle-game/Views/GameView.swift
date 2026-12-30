@@ -5,13 +5,14 @@ import UIKit // UIImage portraits from UnitPixelArt
 
 /// One card in the level-entry intel queue. Each debut on a level gets its
 /// own modal so nothing is ever skipped: structural cards (tower / citadel
-/// HQ / bomber / Mk-III siege) first, then one card per new enemy unit,
+/// HQ / sentry / bomber / Mk-III siege) first, then one card per new enemy unit,
 /// then one per new army unit.
 private enum LevelIntroStep: Identifiable, Hashable {
     case foe(EnemyKind)
     case unit(ArmyKind)
     case tower
     case base
+    case sentryTurret
     case bomber
     case towerMkIII
     case coreFinale
@@ -22,6 +23,7 @@ private enum LevelIntroStep: Identifiable, Hashable {
         case .unit(let kind): return "unit-\(kind.rawValue)"
         case .tower: return "tower"
         case .base: return "base"
+        case .sentryTurret: return "sentryTurret"
         case .bomber: return "bomber"
         case .towerMkIII: return "towerMkIII"
         case .coreFinale: return "coreFinale"
@@ -42,6 +44,9 @@ struct GameView: View {
     @Binding var path: NavigationPath
 
     @Environment(\.dismiss) private var dismiss
+    /// App lifecycle: screen-off / backgrounding must land on a frozen sim
+    /// with the pause menu waiting (see the onChange handler below).
+    @Environment(\.scenePhase) private var scenePhase
 
     /// Builds the scene pinned to this level's battlefield layout (width,
     /// towers, theme) before anything reads Balance. The hero deploys with
@@ -102,7 +107,7 @@ struct GameView: View {
     @State private var revivedThisRun = false
     @ObservedObject private var wallet = WalletStore.shared
     /// Ordered level-entry intel queue: every debut on this level gets its
-    /// own modal, shown one after another (tower/base/bomber structural
+    /// own modal, shown one after another (tower/base/sentry/bomber structural
     /// cards first, then each new hostile, then each new army unit).
     /// Fixes levels that debut two things at once (L3 Heavy+Brute, L6
     /// Truck+Skitter, L15 Missile Truck+Bulwark, L11 Bombard+towers):
@@ -171,10 +176,19 @@ struct GameView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
-                // Bomber zone-select banner: confirms targeting mode + how
-                // to back out (tap STRIKE again). No hit-testing: taps pass
-                // through to the field so the zone lands where aimed.
-                if minimap.bomberTargeting {
+                // Ability placement banners pass touches through to the
+                // battlefield so the selected zone can be tapped directly.
+                if minimap.sentryTurretTargeting {
+                    Text("TAP THE FIELD TO PLACE THE SENTRY — TAP ITS ICON TO CANCEL")
+                        .font(.system(size: 10, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.cyan)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(.black.opacity(0.65))
+                        .overlay(Rectangle().stroke(.cyan.opacity(0.6), lineWidth: 1))
+                        .padding(.top, 6)
+                        .allowsHitTesting(false)
+                } else if minimap.bomberTargeting {
                     Text("TAP THE FIELD TO CALL THE STRIKE — STRIKE AGAIN TO CANCEL")
                         .font(.system(size: 10, weight: .black, design: .monospaced))
                         .tracking(1)
@@ -457,7 +471,7 @@ struct GameView: View {
                             .foregroundStyle(.white.opacity(0.55))
                     }
                     HStack(spacing: 8) {
-                        PixelMenuButton(title: "Retry", style: .primary, width: 140) {
+                        PixelMenuButton(title: "Start Over", style: .primary, width: 140) {
                             SoundEngine.shared.uiTap()
                             scene.resetLevel()
                             scene.heroInputX = 0
@@ -655,6 +669,24 @@ struct GameView: View {
                     coreFinaleIntroCard
                     ScrollView(.vertical, showsIndicators: false) {
                         coreFinaleIntroCard
+                    }
+                    .frame(maxWidth: 360)
+                }
+                .padding(.vertical, 12)
+            }
+
+            // Level 10 sentry unlock: deploy a short-lived autonomous turret
+            // at a player-picked point on the battlefield.
+            if currentIntro == .sentryTurret {
+                Color.black.opacity(0.68)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { advanceIntro() }
+
+                ViewThatFits(in: .vertical) {
+                    sentryTurretIntroCard
+                    ScrollView(.vertical, showsIndicators: false) {
+                        sentryTurretIntroCard
                     }
                     .frame(maxWidth: 360)
                 }
@@ -870,7 +902,9 @@ struct GameView: View {
                         resetWinState()
                         startDiamondCountUp(total: winClearDiamonds + winLeftoverDiamonds + winChampionBonus)
                     }
-                    SoundEngine.shared.stopAllBattleAudio()
+                    // Let the gameplay soundtrack continue under the
+                    // victory card; the menu theme starts on level exit.
+                    SoundEngine.shared.stopBattleSFX()
                     SoundEngine.shared.victory()
                 }
             } else if !minimap.won {
@@ -887,10 +921,32 @@ struct GameView: View {
                     showMenu = false
                     showWin = false
                     scene.isPaused = true
-                    SoundEngine.shared.stopAllBattleAudio()
+                    // Results stay quiet until leaving the level for menus.
+                    SoundEngine.shared.stopBattleMusic()
+                    SoundEngine.shared.stopBattleSFX()
                 }
             } else if !minimap.lost {
                 defeatDetectedAt = nil
+            }
+            // Pause authority: while ANY modal is up (pause menu, win /
+            // defeat card, intel queue, grants, hero unlock) the sim must
+            // stay frozen. Re-assert every poll tick so lifecycle churn
+            // (screen off/on, view re-attach) can never silently resume
+            // the battle underneath a visible modal.
+            if showMenu || showWin || showDefeat || currentIntro != nil
+                || grantStep != nil || heroUnlock != nil {
+                if !scene.isPaused { scene.isPaused = true }
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            // Screen off / app backgrounded mid-battle: freeze instantly and
+            // make sure the pause menu is what's on screen when the player
+            // returns — nothing may keep running underneath a modal.
+            guard phase == .background else { return }
+            scene.isPaused = true
+            if !showWin, !showDefeat, currentIntro == nil,
+               grantStep == nil, heroUnlock == nil {
+                showMenu = true
             }
         }
         .onAppear {
@@ -900,7 +956,7 @@ struct GameView: View {
             revivedThisRun = false
             // Queued level-entry intel: let the battle breathe ~1s, then
             // freeze and step through every debut on this level — one
-            // modal per new enemy unit (plus tower/base/bomber/army cards).
+            // modal per new enemy unit (plus tower/base/sentry/bomber/army cards).
             // Grants + milestone hero follow after the queue drains.
             let queue = buildIntroQueue()
             if !queue.isEmpty || level.id == 5 || milestoneHero != nil {
@@ -1399,6 +1455,55 @@ struct GameView: View {
         .shadow(color: .yellow.opacity(0.25), radius: 20)
     }
 
+    /// Level 10 sentry unlock: explains field placement and autonomous fire.
+    private var sentryTurretIntroCard: some View {
+        VStack(spacing: 9) {
+            introProgressHeader(total: introTotal, index: introIndex)
+            Text("DEFENSE SUPPORT")
+                .font(.system(size: 11, weight: .black, design: .monospaced))
+                .tracking(3)
+                .foregroundStyle(.black)
+                .padding(.horizontal, 10).padding(.vertical, 3)
+                .background(.cyan)
+            PixelSentryTurretView(height: 56)
+                .frame(width: 150, height: 82)
+                .background(.black.opacity(0.6))
+                .clipShape(PixelPanelShape(cut: 8))
+                .overlay(PixelPanelShape(cut: 8).stroke(.cyan, lineWidth: 2))
+                .shadow(color: .cyan.opacity(0.4), radius: 10)
+            Text("AUTONOMOUS SENTRY")
+                .font(.system(size: 19, weight: .black, design: .monospaced))
+                .tracking(2)
+                .foregroundStyle(.white)
+            Text("NEW HUD ABILITY · TAP THE ICON, THEN THE FIELD")
+                .font(.system(size: 9, weight: .bold, design: .monospaced))
+                .tracking(1)
+                .foregroundStyle(.cyan)
+            Text("Tap the sentry icon, then choose a spot anywhere on the battlefield. The turret drops in, locks on and automatically fires at nearby enemies and structures. Enemies will engage it, so it can be destroyed — hold the line with it and redeploy once its recharge completes. Up to three sentries can stand at once; the first one charges up over the opening 48 seconds.")
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.75))
+                .lineLimit(4)
+                .minimumScaleFactor(0.85)
+                .frame(maxWidth: 300)
+            HStack(spacing: 10) {
+                UnitStatChip(label: "HP", value: "\(Int(Balance.sentryTurretHP * Balance.layout(for: level.id).enemyHPScale))")
+                UnitStatChip(label: "DMG", value: "\(Int(Balance.sentryTurretDamage))")
+                UnitStatChip(label: "RANGE", value: "\(Int(Balance.sentryTurretRange))")
+            }
+            PixelMenuButton(title: introNextTitle, style: .primary) {
+                SoundEngine.shared.uiTap()
+                advanceIntro()
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .background(.black.opacity(0.92))
+        .clipShape(PixelPanelShape(cut: 10))
+        .overlay(PixelPanelShape(cut: 10).stroke(.cyan.opacity(0.65), lineWidth: 3))
+        .shadow(color: .cyan.opacity(0.25), radius: 20)
+    }
+
     /// Level 25 air-support intel: announces the bomber strike button
     /// (next to the health pack) + tap-the-field zone select.
     private var bomberIntroCard: some View {
@@ -1488,7 +1593,7 @@ struct GameView: View {
     }
 
     /// Builds the ordered intel queue for this level: structural cards
-    /// first (finale core / tower line / citadel HQ / bomber / Mk-III
+    /// first (finale core / tower line / citadel HQ / sentry / bomber / Mk-III
     /// siege), then each new hostile, then each new army unit. Empty =
     /// instant entry, no pause.
     private func buildIntroQueue() -> [LevelIntroStep] {
@@ -1496,6 +1601,7 @@ struct GameView: View {
         if level.id == Balance.finaleBaseLevel { q.append(.coreFinale) }
         if level.id == 11 || level.id == 23 { q.append(.tower) }
         if level.id == Balance.upgradedBaseLevel { q.append(.base) }
+        if level.id == Balance.sentryTurretUnlockLevel { q.append(.sentryTurret) }
         if level.id == Balance.bomberUnlockLevel { q.append(.bomber) }
         if level.id == Balance.megaUpgradedTowerLevel { q.append(.towerMkIII) }
         for foe in foeDebuts { q.append(.foe(foe)) }
@@ -1584,6 +1690,25 @@ struct GameView: View {
         return .gray
     }
 
+    private var sentryTurretFull: Bool {
+        minimap.sentryTurretCount >= Balance.sentryTurretMaxAlive
+    }
+
+    private var sentryTurretCooling: Bool {
+        !minimap.sentryTurretLocked && !minimap.sentryTurretReady
+            && !minimap.sentryTurretTargeting && !sentryTurretFull
+    }
+
+    private var sentryTurretCooldownFrac: Double {
+        min(1, max(0, minimap.sentryTurretCooldown / Balance.sentryTurretCooldown))
+    }
+
+    private var sentryTurretColor: Color {
+        if minimap.sentryTurretTargeting { return .red }
+        if sentryTurretFull { return .orange }
+        return minimap.sentryTurretReady ? .cyan : .gray
+    }
+
     /// CLAIM the milestone hero: persist the unlock, auto-equip it for the
     /// rest of this run, and resume the battle.
     private func claimHeroUnlock() {
@@ -1660,67 +1785,63 @@ struct GameView: View {
     private func commandBar(minimapWidth: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 6) {
             // Weapon switch: tap to rotate through the LOADOUT slots.
-            // Single-gun loadouts show a static chip: nothing to switch to.
-            // Pixel-cut panel with the gun name + mag count — wide enough
-            // that 2-digit mags never reflow the bar.
+            // Compact pixel-cut cell — gun sprite breaking the frame, ammo
+            // chip pinned to the bottom-right corner, tiny swap arrow when
+            // a second gun is slotted. No name label: the sprite IS the label.
             Button { weapon = scene.cycleWeapon() } label: {
-                HStack(spacing: 8) {
-                    // Pixel gun cell: dark backdrop + hard border, gun sprite
-                    // oversized so it breaks out of the frame.
-                    ZStack {
-                        Rectangle()
-                            .fill(.black.opacity(0.55))
-                            .frame(width: 34, height: 30)
-                            .overlay(Rectangle().stroke(.cyan.opacity(0.5), lineWidth: 1))
-                        Image(uiImage: PixelHeroArt.gunImage(weapon))
-                            .interpolation(.none)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 42, height: 23)
-                            .offset(x: 3, y: -5)
-                            .allowsHitTesting(false)
-                    }
-                    .frame(width: 34, height: 30)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(weapon.name.uppercased())
-                            .font(.system(size: 8, weight: .black, design: .monospaced))
-                            .tracking(1)
-                            .foregroundStyle(.cyan.opacity(0.85))
-                            .lineLimit(1)
-                        HStack(spacing: 4) {
-                            Text(minimap.ammoText)
-                                .monospacedDigit()
-                                .frame(width: 32, alignment: .leading)
-                                .lineLimit(1)
-                                .foregroundStyle(minimap.reloading || minimap.ammoMag == 0 ? .red
-                                    : .white.opacity(0.9))
-                            if LoadoutStore.loadout.count > 1 {
-                                Image(systemName: "arrow.2.circlepath")
-                                    .font(.system(size: 9, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.55))
-                            }
+                ZStack(alignment: .bottomTrailing) {
+                    ShopPixelShape(cut: 5)
+                        .fill(.black.opacity(0.55))
+                        .frame(width: 48, height: 34)
+                    ShopPixelShape(cut: 5)
+                        .stroke(.cyan.opacity(0.5), lineWidth: 1)
+                        .frame(width: 48, height: 34)
+                    Color.clear
+                        .frame(width: 48, height: 34)
+                        .overlay {
+                            Image(uiImage: PixelHeroArt.gunImage(weapon))
+                                .interpolation(.none)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 46, height: 25)
+                                .offset(x: 2, y: -3)
+                                .allowsHitTesting(false)
                         }
+                    // Ammo chip: mag count bottom-right (red while reloading
+                    // or empty). The swap arrow rides along only when a
+                    // second gun is slotted.
+                    HStack(spacing: 1) {
+                        if LoadoutStore.loadout.count > 1 {
+                            Image(systemName: "arrow.2.circlepath")
+                                .font(.system(size: 7, weight: .bold))
+                                .foregroundStyle(.white.opacity(0.6))
+                        }
+                        Text(minimap.ammoText)
+                            .font(.system(size: 9, weight: .black, design: .monospaced))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .foregroundStyle(minimap.reloading || minimap.ammoMag == 0 ? .red
+                                : .white.opacity(0.92))
                     }
+                    .padding(.horizontal, 3).padding(.vertical, 1)
+                    .background(.black.opacity(0.85))
+                    .overlay(Rectangle().stroke(.white.opacity(0.25), lineWidth: 1))
+                    .offset(x: -2, y: 2)
                 }
-                .font(.system(size: 13, weight: .bold, design: .monospaced))
-                .padding(.horizontal, 10).padding(.vertical, 6)
-                .frame(minWidth: 122, alignment: .leading)
-                .background(ShopPixelShape(cut: 5).fill(.cyan.opacity(0.12)))
-                .overlay(ShopPixelShape(cut: 5).stroke(.cyan.opacity(0.45), lineWidth: 1))
             }
             .disabled(LoadoutStore.loadout.count < 2)
 
             HUDDivider()
 
-            // Treasury. The digit box is width-pinned so growing balances
-            // (4+ digits) never reflow the bar and squeeze the gun ammo.
-            HStack(spacing: 5) {
+            // Treasury. Content-hugging: the digits sit right against the
+            // coin icon and shrink (minimumScaleFactor) as balances grow,
+            // instead of reflowing the whole bar around a fixed text box.
+            HStack(spacing: 4) {
                 PixelCoinView()
                 Text("\(minimap.money)")
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(width: 34, alignment: .trailing)
+                    .minimumScaleFactor(0.55)
             }
             .font(.system(size: 11, weight: .bold, design: .monospaced))
             .foregroundStyle(.yellow)
@@ -1728,13 +1849,12 @@ struct GameView: View {
             HUDDivider()
 
             // Diamond wallet (live balance for revives / buyouts later).
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 PixelDiamondView()
                 Text("\(wallet.diamonds)")
                     .monospacedDigit()
                     .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                    .frame(width: 26, alignment: .trailing)
+                    .minimumScaleFactor(0.55)
             }
             .font(.system(size: 11, weight: .bold, design: .monospaced))
             .foregroundStyle(.cyan)
@@ -1751,23 +1871,76 @@ struct GameView: View {
                 .allowsHitTesting(false)
 
             // Health pack (booster add-on): one HUD-tapped heal per run.
-            // Lit green while armed + hurt, dim otherwise.
-            Button {
-                _ = scene.useHealthPack()
-            } label: {
-                HStack(spacing: 4) {
-                    PixelMedkitView()
-                    Text("+\(minimap.packAmount)")
-                        .monospacedDigit()
+            // Lit green while armed + hurt, dim otherwise. All three ability
+            // cells below share one identical 54×30 square so the top bar
+            // reads as a single family. Hidden entirely until the booster
+            // upgrade is bought — no dead "+0" button taking bar space.
+            if minimap.packOwned {
+                Button {
+                    _ = scene.useHealthPack()
+                } label: {
+                    HStack(spacing: 3) {
+                        PixelMedkitView(pixel: 2.2)
+                        Text("+\(minimap.packAmount)")
+                            .monospacedDigit()
+                    }
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(minimap.packReady ? .green : .gray)
+                    .frame(width: 54, height: 30)
+                    .background(ShopPixelShape(cut: 5).fill(
+                        minimap.packReady ? .green.opacity(0.16) : .white.opacity(0.06)))
+                    .overlay(ShopPixelShape(cut: 5).stroke(minimap.packReady
+                        ? .green.opacity(0.6) : .white.opacity(0.15), lineWidth: 1))
                 }
-                .font(.system(size: 11, weight: .black, design: .monospaced))
-                .foregroundStyle(minimap.packReady ? .green : .gray)
-                .padding(.horizontal, 7).padding(.vertical, 5)
-                .background(minimap.packReady ? .green.opacity(0.16) : .white.opacity(0.06))
-                .overlay(Rectangle().stroke(minimap.packReady
-                    ? .green.opacity(0.6) : .white.opacity(0.15), lineWidth: 1))
+                .disabled(!minimap.packReady)
             }
-            .disabled(!minimap.packReady)
+
+            // Level 10+ sentry control: tap the icon, then tap the field to
+            // place a turret. The icon doubles as the cancel control.
+            if !minimap.sentryTurretLocked {
+                Button {
+                    if minimap.sentryTurretTargeting {
+                        scene.cancelSentryTurretTargeting()
+                    } else {
+                        _ = scene.startSentryTurretTargeting()
+                    }
+                } label: {
+                    HStack(spacing: 3) {
+                        PixelSentryTurretView(height: 14)
+                        // At the 3-turret cap the cell reads FULL (orange,
+                        // disabled) until one is destroyed and frees a slot.
+                        if sentryTurretFull {
+                            Text("FULL")
+                                .font(.system(size: 9, weight: .black, design: .monospaced))
+                                .tracking(1)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                    .frame(width: 54, height: 30)
+                    .background(ShopPixelShape(cut: 5).fill(sentryTurretColor.opacity(
+                        minimap.sentryTurretReady || minimap.sentryTurretTargeting ? 0.16 : 0.06)))
+                    .overlay {
+                        if sentryTurretCooling {
+                            GeometryReader { geo in
+                                HStack(spacing: 0) {
+                                    Rectangle()
+                                        .fill(.black.opacity(0.68))
+                                        .frame(width: geo.size.width * sentryTurretCooldownFrac)
+                                    Rectangle().fill(.cyan).frame(width: 2)
+                                    Spacer(minLength: 0)
+                                }
+                            }
+                        }
+                    }
+                    // The veil obeys the pixel-cut corners — never a square
+                    // spilling over the chamfers.
+                    .clipShape(ShopPixelShape(cut: 5))
+                    .overlay(ShopPixelShape(cut: 5).stroke(sentryTurretColor.opacity(
+                        minimap.sentryTurretReady || minimap.sentryTurretTargeting ? 0.6 : 0.15),
+                        lineWidth: 1))
+                }
+                .disabled(!minimap.sentryTurretReady && !minimap.sentryTurretTargeting)
+            }
 
             // Bomber strike (Level 25+ ability): tap to arm zone-select,
             // tap the field to call the run. Recharge reads like the unit
@@ -1781,15 +1954,16 @@ struct GameView: View {
                         _ = scene.startBomberTargeting()
                     }
                 } label: {
-                    HStack(spacing: 4) {
-                        PixelBomberView()
+                    HStack(spacing: 3) {
+                        PixelBomberView(pixel: 1.4)
                         Text(bomberLabel)
                             .monospacedDigit()
                     }
-                    .font(.system(size: 11, weight: .black, design: .monospaced))
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
                     .foregroundStyle(bomberColor)
-                    .padding(.horizontal, 7).padding(.vertical, 5)
-                    .background(bomberColor.opacity(minimap.bomberReady || minimap.bomberTargeting ? 0.16 : 0.06))
+                    .frame(width: 54, height: 30)
+                    .background(ShopPixelShape(cut: 5).fill(
+                        bomberColor.opacity(minimap.bomberReady || minimap.bomberTargeting ? 0.16 : 0.06)))
                     .overlay {
                         // Recharge sweep: dark veil draining left -> right
                         // with an orange line riding its leading edge.
@@ -1807,7 +1981,11 @@ struct GameView: View {
                             }
                         }
                     }
-                    .overlay(Rectangle().stroke(bomberColor.opacity(minimap.bomberReady || minimap.bomberTargeting ? 0.6 : 0.15), lineWidth: 1))
+                    // Veil clipped to the pixel-cut cell (no square corners).
+                    .clipShape(ShopPixelShape(cut: 5))
+                    .overlay(ShopPixelShape(cut: 5).stroke(
+                        bomberColor.opacity(minimap.bomberReady || minimap.bomberTargeting ? 0.6 : 0.15),
+                        lineWidth: 1))
                 }
                 .disabled(!minimap.bomberReady && !minimap.bomberTargeting)
             }
@@ -2382,7 +2560,9 @@ private struct PixelHeartView: View {
 
 /// Pixel-art medkit for the health-pack button: green cross with a
 /// white-hot core on a dark pad. Matches the booster add-on icon.
-private struct PixelMedkitView: View {    private let grid = [
+private struct PixelMedkitView: View {
+    var pixel: CGFloat = 1.75
+    private let grid = [
         "..OO..",
         ".OGGO.",
         "OGWWGO",
@@ -2394,7 +2574,7 @@ private struct PixelMedkitView: View {    private let grid = [
             "O": Color(white: 0.08),
             "G": Color(red: 0.25, green: 0.95, blue: 0.45),
             "W": .white,
-        ], pixel: 1.75)
+        ], pixel: pixel)
         .shadow(color: .green.opacity(0.35), radius: 2)
     }
 }
@@ -2419,6 +2599,22 @@ private struct PixelBomberView: View {
             "g": Color(red: 0.75, green: 0.95, blue: 1.0),
         ], pixel: pixel)
         .shadow(color: .blue.opacity(0.45), radius: 2)
+    }
+}
+
+/// Sentry icon rendered from the exact battlefield art (base + gun head),
+/// so the button and the placed turret are pixel-identical.
+private struct PixelSentryTurretView: View {
+    var height: CGFloat = 14
+
+    var body: some View {
+        Image(uiImage: SentryTurretNode.previewImage)
+            .interpolation(.none)
+            .resizable()
+            .scaledToFit()
+            .frame(height: height)
+            .shadow(color: .cyan.opacity(0.5), radius: 3)
+            .allowsHitTesting(false)
     }
 }
 

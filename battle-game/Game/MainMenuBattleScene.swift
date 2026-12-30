@@ -62,6 +62,13 @@ final class MainMenuBattleScene: SKScene {
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
 
     override func didMove(to view: SKView) {
+        prepareForDisplay()
+    }
+
+    /// Builds the diorama before SpriteView presents it. Level briefings
+    /// invoke this on a utility queue so texture generation and scenery
+    /// rasterization cannot stall navigation or interrupt the soundtrack.
+    func prepareForDisplay() {
         guard !didBuild else { return }
         didBuild = true
         // Claim the layout for this diorama — but never while a battle is

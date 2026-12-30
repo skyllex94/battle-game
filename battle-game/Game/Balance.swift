@@ -900,6 +900,22 @@ enum Balance {
     static let enemyBoltSpeed: CGFloat = 520
     static let enemyBoltLife: Double = 1.2     // range ≈ 624: outranged by the hero
 
+    // MARK: - Deployable sentry turret (Level 10+ special ability)
+    static let sentryTurretUnlockLevel = 10
+    /// Hard cap on live sentries per battle. At the cap the HUD reads FULL —
+    /// one must be destroyed before another can be placed.
+    static let sentryTurretMaxAlive = 3
+    /// Recharge begins on placement. Deployed sentries hold the field with a
+    /// light armor pool — enemies engage them and can destroy them.
+    static let sentryTurretCooldown: Double = 48
+    /// Base HP; scaled by the level's enemy HP scale at placement time.
+    static let sentryTurretHP: CGFloat = 260
+    static let sentryTurretRange: CGFloat = 540
+    static let sentryTurretDamage: CGFloat = 18
+    static let sentryTurretFireCooldown: Double = 0.72
+    static let sentryTurretBoltSpeed: CGFloat = 760
+    static let sentryTurretLandingTime: Double = 0.55
+
     // MARK: - Bomber support strike (Level 25+ special ability)
     /// HUD button after the health pack: tap it, tap the field, and a
     /// bomber strings a stick of bombs across the zone. One-shots L25
@@ -927,6 +943,13 @@ enum Balance {
     static let dropMoney: Int = 50           // gold-coin pickup value
     static let dropLifetime: Double = 15.0   // seconds before a drop expires
     static let dropAmmoMultiplier: Int = 2   // ammo drop = killAmmo x this, per gun
+    /// Rare diamond pickup: a small independent roll per kill (not diluted
+    /// into the health/money/ammo table), paying out a flat 10 diamonds.
+    /// ~0.3% lands roughly one diamond every level or two — a windfall,
+    /// not an income stream.
+    static let diamondDropChance: Double = 0.003
+    static let diamondDropMin: Int = 10
+    static let diamondDropMax: Int = 10
 
     // MARK: - Droid companion (owned battle buddy: hovers the back
     // shoulder, fires its own blaster at nearby enemies, dies/reborn
@@ -982,11 +1005,11 @@ enum Balance {
     static let bombardCost: Int = 450
     static let bombardHP: CGFloat = 210
     static let bombardSpeed: CGFloat = 62
-    static let bombardDamage: CGFloat = 64
+    static let bombardDamage: CGFloat = 50
     static let bombardFireCooldown: Double = 3.4
-    static let bombardRange: CGFloat = 780
-    static let bombardSightRange: CGFloat = 940
-    static let bombardBlast: CGFloat = 92
+    static let bombardRange: CGFloat = 690
+    static let bombardSightRange: CGFloat = 850
+    static let bombardBlast: CGFloat = 68
     static let bombardGravity: CGFloat = 980
     // Panzer: Level 17 main-battle tank. Tracked chassis with a top
     // turret that fires one missile in a dead-straight line — no arc, no

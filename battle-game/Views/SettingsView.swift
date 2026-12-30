@@ -89,27 +89,6 @@ struct SettingsView: View {
 
             Spacer()
 
-            if wide {
-                HStack(spacing: 6) {
-                    Rectangle()
-                        .fill(.green)
-                        .frame(width: 7, height: 7)
-                        .shadow(color: .green, radius: 4)
-                    Text("LINK STABLE")
-                        .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(.green.opacity(0.9))
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(.black.opacity(0.55))
-                .clipShape(SettingsPixelShape(cut: 5))
-                .overlay(SettingsPixelShape(cut: 5).stroke(.green.opacity(0.35), lineWidth: 1))
-            }
-
-            Text("v1.0")
-                .font(.system(size: 10, weight: .black, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.45))
         }
     }
 

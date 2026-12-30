@@ -18,15 +18,18 @@ struct LevelDetailView: View {
     /// initial value — SwiftUI re-evaluates that on every re-render, and a
     /// throwaway scene would fight the running battle for the layout).
     @State private var bgScene: MainMenuBattleScene?
-    /// Gates the SpriteView past the push: the diorama's first bake is
-    /// main-thread CoreGraphics (frost levels especially), and presenting
-    /// it inside the navigation transition is what stuttered the map tap.
-    /// The scene builds after the push lands, then crossfades in — the
-    /// static gradient underneath covers the gap so the push itself is
-    /// light and the backdrop arrives as a fade, not a pop.
+    /// The diorama is prepared off the UI thread, then crossfades in once
+    /// ready. This keeps scene and texture work from stalling navigation or
+    /// interrupting continuous menu music.
     @State private var dioramaReady = false
     /// Backdrop crossfade 0 → 1 once the diorama's first frame is up.
     @State private var bgOpacity = 0.0
+    /// Prevents repeated preparations if SwiftUI re-runs onAppear while the
+    /// same level's scene is still being assembled.
+    @State private var preparingDioramaFor: Int?
+    /// Keep the playground action available in source for future dev use,
+    /// but hide it from every level's player-facing briefing for now.
+    private let showsPlaygroundButton = false
 
     /// Enemy kinds debuting on this level (briefing intel).
     private var newEnemies: [EnemyKind] {
@@ -95,11 +98,26 @@ struct LevelDetailView: View {
         .background(Color.black.ignoresSafeArea(edges: .all))
         .onAppear {
             // Backdrop must dress THIS level's battlefield, not the last one
-            // played — build it once per level. The build waits until the
-            // push animation lands, then crossfades: baking mid-push is
-            // what made the transition stutter.
+            // played — prepare it once per level on the background queue,
+            // then crossfade it in without blocking the navigation animation.
+            TransitionProbe.mark("briefing onAppear")
             if bgScene?.levelId != level.id {
-                showDioramaAfterPush()
+                if let cached = LevelDetailDioramaCache.shared.take(levelId: level.id) {
+                    // Cache hit: the scene is free, but mounting a SpriteView
+                    // mid-push is exactly the frame hitch that tore the
+                    // music — let the push animation land first (~0.35s),
+                    // then attach and crossfade.
+                    dioramaReady = false
+                    let requestedLevel = level.id
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        guard requestedLevel == level.id else { return }
+                        bgScene = cached
+                        TransitionProbe.mark("cached diorama attached")
+                        fadeDioramaIn()
+                    }
+                } else {
+                    showDioramaAfterPush()
+                }
             } else if !dioramaReady {
                 fadeDioramaIn()
             } else if bgOpacity < 1 {
@@ -108,13 +126,18 @@ struct LevelDetailView: View {
         }
     }
 
-    /// Builds the diorama after the navigation push lands, then fades it in.
+    /// Prepares the level diorama away from the UI thread, then fades it in.
     private func showDioramaAfterPush() {
+        guard preparingDioramaFor != level.id else { return }
         dioramaReady = false
         bgOpacity = 0
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            bgScene = MainMenuBattleScene(size: CGSize(width: 1334, height: 750),
-                                          levelId: level.id)
+        preparingDioramaFor = level.id
+        let requestedLevel = level.id
+        LevelDetailDioramaCache.shared.prepare(levelId: requestedLevel) { preparedScene in
+            guard requestedLevel == level.id else { return }
+            bgScene = preparedScene
+            preparingDioramaFor = nil
+            TransitionProbe.mark("built diorama attached")
             fadeDioramaIn()
         }
     }
@@ -246,9 +269,13 @@ struct LevelDetailView: View {
 
             Spacer(minLength: 2)
 
-            HStack(alignment: .bottom, spacing: 8) {
-                playgroundButton(tight: tight)
-                    .frame(width: tight ? 132 : 150)
+            if showsPlaygroundButton {
+                HStack(alignment: .bottom, spacing: 8) {
+                    playgroundButton(tight: tight)
+                        .frame(width: tight ? 132 : 150)
+                    continueButton(tight: tight)
+                }
+            } else {
                 continueButton(tight: tight)
             }
         }

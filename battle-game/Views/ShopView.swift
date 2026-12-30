@@ -88,17 +88,14 @@ struct ShopView: View {
                 SoundEngine.shared.uiTap()
                 dismiss()
             } label: {
-                HStack(spacing: 6) {
-                    Text("◀")
-                        .font(.system(size: 11, weight: .black))
-                    Text("BACK")
-                        .font(.system(size: 12, weight: .black, design: .monospaced))
-                        .tracking(2)
-                }
-                .foregroundStyle(.cyan)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(.black.opacity(0.6))
-                .overlay(Rectangle().stroke(.cyan.opacity(0.45), lineWidth: 1))
+                Text("BACK")
+                    .font(.system(size: 12, weight: .black, design: .monospaced))
+                    .tracking(2)
+                    .foregroundStyle(.cyan)
+                    .frame(width: 66, height: 30)
+                    .background(.black.opacity(0.7))
+                    .clipShape(DiamondShopPixelShape(cut: 6))
+                    .overlay(DiamondShopPixelShape(cut: 6).stroke(.cyan.opacity(0.6), lineWidth: 2))
             }
             .buttonStyle(.plain)
             Text("DIAMOND SHOP")
@@ -239,10 +236,22 @@ struct ShopView: View {
 
     private func packGrid(wide: Bool) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
-            LazyVGrid(columns: wide
-                      ? [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
-                      : [GridItem(.flexible())],
-                      spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("DIAMOND PACKS")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .tracking(2)
+                    .foregroundStyle(.white.opacity(0.55))
+                packRail
+                armorySection(wide: wide)
+            }
+            .padding(.bottom, 4)
+        }
+    }
+
+    /// One horizontal line: all 5 packs side by side, swipe to browse.
+    private var packRail: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 12) {
                 ForEach(store.products, id: \.id) { product in
                     let deal = deals.today
                     PackCard(product: product,
@@ -261,29 +270,107 @@ struct ShopView: View {
                     }
                 }
             }
-            .padding(.bottom, 4)
+            .padding(.vertical, 2)
         }
     }
 
-    private var footer: some View {
-        VStack(spacing: 6) {
-            Text("CONSUMABLE • NO ADS • SECURED BY THE APP STORE")
-                .font(.system(size: 8, weight: .bold, design: .monospaced))
-                .tracking(1.2)
-                .foregroundStyle(.white.opacity(0.35))
-            Text("PAYMENTS PROCESSED BY APPLE • PRICES INCLUDE TAX WHERE APPLICABLE")
-                .font(.system(size: 7, weight: .bold, design: .monospaced))
-                .tracking(1)
-                .foregroundStyle(.white.opacity(0.25))
-            // Trust / App Review row: EULA, support contact, and the
-            // consumables restore note (consumables can't be restored —
-            // say so upfront instead of failing review on it).
-            HStack(spacing: 16) {
-                trustLink("TERMS") { openURL(termsURL) }
-                trustLink("SUPPORT") { openURL(supportURL) }
-                trustLink("RESTORE") { showRestoreInfo = true }
+    /// Where to spend: jump straight into either armory to turn
+    /// diamonds into power. Pushes on top of the shop — BACK lands
+    /// right back here.
+    private func armorySection(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("GO TO YOUR ARMORY")
+                .font(.system(size: 10, weight: .black, design: .monospaced))
+                .tracking(2)
+                .foregroundStyle(.white.opacity(0.55))
+            if wide {
+                HStack(spacing: 12) {
+                    armoryCard(title: "HERO ARMORY",
+                               subtitle: "Heroes • upgrades • droids",
+                               tint: .cyan, systemIcon: "person.fill") {
+                        HeroArmoryView()
+                    }
+                    armoryCard(title: "GUN ARMORY",
+                               subtitle: "Guns • loadout slots",
+                               tint: .yellow, systemIcon: "cross.fill") {
+                        GunArmoryView()
+                    }
+                }
+            } else {
+                VStack(spacing: 12) {
+                    armoryCard(title: "HERO ARMORY",
+                               subtitle: "Heroes • upgrades • droids",
+                               tint: .cyan, systemIcon: "person.fill") {
+                        HeroArmoryView()
+                    }
+                    armoryCard(title: "GUN ARMORY",
+                               subtitle: "Guns • loadout slots",
+                               tint: .yellow, systemIcon: "cross.fill") {
+                        GunArmoryView()
+                    }
+                }
             }
         }
+    }
+
+    private func armoryCard<Destination: View>(
+        title: String,
+        subtitle: String,
+        tint: Color,
+        systemIcon: String,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink {
+            destination()
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: systemIcon)
+                    .font(.system(size: 16, weight: .black))
+                    .foregroundStyle(tint)
+                    .frame(width: 40, height: 40)
+                    .background(tint.opacity(0.12))
+                    .overlay(Rectangle().stroke(tint.opacity(0.45), lineWidth: 1.5))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 12, weight: .black, design: .monospaced))
+                        .tracking(1)
+                        .foregroundStyle(.white)
+                    Text(subtitle)
+                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white.opacity(0.5))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Text("◆ \(wallet.diamonds)")
+                    .font(.system(size: 10, weight: .black, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(.cyan)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.35))
+            }
+            .padding(12)
+            .background(.black.opacity(0.62))
+            .clipShape(DiamondShopPixelShape(cut: 8))
+            .overlay(DiamondShopPixelShape(cut: 8).stroke(tint.opacity(0.30), lineWidth: 2))
+        }
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture().onEnded {
+            Haptics.shopTap()
+            SoundEngine.shared.uiTap()
+        })
+    }
+
+    private var footer: some View {
+        // Trust / App Review row: EULA, support contact, and the
+        // consumables restore note (consumables can't be restored —
+        // say so upfront instead of failing review on it).
+        HStack(spacing: 16) {
+            trustLink("TERMS") { openURL(termsURL) }
+            trustLink("SUPPORT") { openURL(supportURL) }
+            trustLink("RESTORE") { showRestoreInfo = true }
+        }
+        .padding(.top, 2)
         .alert("About restores", isPresented: $showRestoreInfo) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -357,21 +444,21 @@ private struct PackCard: View {
     private var isWhale: Bool { amount >= 6_500 }
 
     var body: some View {
-        HStack(spacing: 12) {
+        Button(action: onBuy) {
+            VStack(spacing: 6) {
             // Diamond emblem block.
             ZStack {
                 Rectangle()
                     .fill(isDeal ? Color.yellow.opacity(0.20)
                           : isWhale ? Color.yellow.opacity(0.15)
                           : Color.cyan.opacity(0.10))
-                    .frame(width: 64, height: 64)
+                    .frame(width: 60, height: 60)
                     .overlay(Rectangle().stroke(
                         isDeal ? .yellow : isWhale ? .yellow.opacity(0.6) : .cyan.opacity(0.45),
                         lineWidth: isDeal ? 2 : 1.5))
-                    .scaleEffect(pressed ? 0.94 : 1.0)
                 VStack(spacing: 1) {
                     Text("◆")
-                        .font(.system(size: 22, weight: .black))
+                        .font(.system(size: 20, weight: .black))
                         .foregroundStyle(isDeal || isWhale ? .yellow : .cyan)
                     Text(compact(amount))
                         .font(.system(size: 11, weight: .black, design: .monospaced))
@@ -379,77 +466,75 @@ private struct PackCard: View {
                         .foregroundStyle(.white)
                 }
             }
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text("\(amount) DIAMONDS")
-                        .font(.system(size: 13, weight: .black, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(.white)
-                    if isDeal {
-                        Text("DEAL +\(dealBonus)%")
-                            .font(.system(size: 9, weight: .black, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.yellow)
-                    } else if let bonus {
-                        Text("+\(bonus)%")
-                            .font(.system(size: 9, weight: .black, design: .monospaced))
-                            .foregroundStyle(.black)
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.green)
-                    } else {
-                        Text("STARTER")
-                            .font(.system(size: 9, weight: .black, design: .monospaced))
-                            .foregroundStyle(.white.opacity(0.55))
-                            .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(.white.opacity(0.10))
-                    }
-                }
+            Text("\(amount) ◆")
+                .font(.system(size: 14, weight: .black, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .lineLimit(1)
+            if isDeal {
+                Text("DEAL +\(dealBonus)%")
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.yellow)
+            } else if let bonus {
+                Text("+\(bonus)%")
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.green)
+            } else {
+                Text("STARTER")
+                    .font(.system(size: 9, weight: .black, design: .monospaced))
+                    .foregroundStyle(.white.opacity(0.55))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(.white.opacity(0.10))
+            }
+            Group {
                 if isDeal {
-                    Text("TODAY ONLY • \(amount + amount * dealBonus / 100) TOTAL")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .tracking(1.2)
+                    Text("TODAY • \(amount + amount * dealBonus / 100) TOTAL")
                         .foregroundStyle(.yellow.opacity(0.9))
                 } else if isWhale {
-                    Text("BEST VALUE • WHALE PACK")
-                        .font(.system(size: 8, weight: .black, design: .monospaced))
-                        .tracking(1.2)
+                    Text("BEST VALUE")
                         .foregroundStyle(.yellow.opacity(0.85))
                 } else {
-                    Text(product.displayName)
-                        .font(.system(size: 9, weight: .bold, design: .monospaced))
+                    Text(product.displayName.uppercased())
                         .foregroundStyle(.white.opacity(0.5))
-                        .lineLimit(1)
                 }
-                Button(action: onBuy) {
-                    HStack {
-                        if isBuying {
-                            ProgressView()
-                                .tint(.black)
-                                .scaleEffect(0.8)
-                        }
-                        Text(isBuying ? "BUYING…" : product.displayPrice)
-                            .font(.system(size: 13, weight: .black, design: .monospaced))
-                            .monospacedDigit()
-                    }
-                    .foregroundStyle(.black)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(buyDisabled && !isBuying ? .gray : .yellow)
-                }
-                .buttonStyle(.plain)
-                .disabled(buyDisabled)
-                .scaleEffect(pressed ? 0.96 : 1.0)
-                .animation(.spring(response: 0.25), value: pressed)
-                .accessibilityLabel("Buy \(amount) diamonds for \(product.displayPrice)")
             }
+            .font(.system(size: 8, weight: .black, design: .monospaced))
+            .tracking(1)
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            // Price tag look (the whole card buys — this is just the label).
+            HStack {
+                if isBuying {
+                    ProgressView()
+                        .tint(.black)
+                        .scaleEffect(0.8)
+                }
+                Text(isBuying ? "BUYING…" : product.displayPrice)
+                    .font(.system(size: 13, weight: .black, design: .monospaced))
+                    .monospacedDigit()
+            }
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 9)
+            .background(buyDisabled && !isBuying ? .gray : .yellow)
+            }
+            .frame(width: 156)
+            .padding(12)
+            .background(.black.opacity(0.62))
+            .clipShape(DiamondShopPixelShape(cut: 8))
+            .overlay(DiamondShopPixelShape(cut: 8).stroke(
+                isDeal ? .yellow : isWhale ? .yellow.opacity(0.45) : .cyan.opacity(0.30),
+                lineWidth: isDeal ? 2.5 : 2))
+            .scaleEffect(pressed ? 0.94 : 1.0)
+            .animation(.spring(response: 0.25), value: pressed)
         }
-        .padding(12)
-        .background(.black.opacity(0.62))
-        .clipShape(DiamondShopPixelShape(cut: 8))
-        .overlay(DiamondShopPixelShape(cut: 8).stroke(
-            isDeal ? .yellow : isWhale ? .yellow.opacity(0.45) : .cyan.opacity(0.30),
-            lineWidth: isDeal ? 2.5 : 2))
+        .buttonStyle(.plain)
+        .disabled(buyDisabled)
+        .accessibilityLabel("Buy \(amount) diamonds for \(product.displayPrice)")
     }
 
     private func compact(_ n: Int) -> String {

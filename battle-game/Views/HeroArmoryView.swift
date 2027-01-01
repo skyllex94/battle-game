@@ -1226,8 +1226,8 @@ private struct ShowcaseColumn: View {
                                value: "+\(Int(HeroUpgrades.damageBonus(heroId: hero.id)))",
                                lit: pips(Int(HeroUpgrades.damageBonus(heroId: hero.id)), 30),
                                color: .orange, tight: tight)
-                DossierStatRow(icon: shieldIcon(HeroUpgrades.tier(heroId: hero.id, track: .shield)),
-                               label: "SHIELD",
+                 DossierStatRow(icon: shieldIcon(HeroUpgrades.tier(heroId: hero.id, track: .shield)),
+                                label: "HEALTH SHIELD",
                                value: "\(Int(HeroUpgrades.shieldMax(heroId: hero.id)))",
                                lit: HeroUpgrades.tier(heroId: hero.id, track: .shield) * 2,
                                color: .cyan, tight: tight)

@@ -47,6 +47,10 @@ final class GameScene: SKScene {
     private var reserves: [Int] = HeroWeapon.allCases.map { $0.startReserve }
     /// Gun currently reloading (background reloads keep running), if any.
     private var reloadingWeapon: HeroWeapon?
+    /// sceneTime when dry-fire attempts on the bone-dry active gun began
+    /// (-1 = not holding). Holding fire on a dry gun for ~3s hands off to
+    /// the next loaded gun; manually staying on a dry gun is always legal.
+    private var dryFireHeldSince: TimeInterval = -1
     private var reloadEndsAt: TimeInterval = -1
     /// Halfway mark of the active reload: fires the mag-seat clack once.
     private var reloadMidAt: TimeInterval = -1
@@ -63,6 +67,7 @@ final class GameScene: SKScene {
         heroWeapon = slotted[(idx + 1) % slotted.count]
         hero?.setWeapon(heroWeapon)
         fireCooldown = 0
+        dryFireHeldSince = -1
         if mags[heroWeapon.rawValue] == 0 { startReload(gun: heroWeapon) }
         SoundEngine.shared.weaponSwitch()
         return heroWeapon
@@ -392,7 +397,7 @@ final class GameScene: SKScene {
         turret.recoil()
     }
 
-    // MARK: - Bomber support strike (Level 25+ HUD ability)
+    // MARK: - Bomber support strike (Level 23+ HUD ability)
     /// Recharge left (0 = a strike is ready). Levels open on a full
     /// cooldown — the first strike must be earned, never free.
     private var bomberCooldownLeft: Double = Balance.bomberCooldown
@@ -586,6 +591,7 @@ final class GameScene: SKScene {
         heroWeapon = startingWeapon
         mags = HeroWeapon.allCases.map { $0.magSize }
         reserves = HeroWeapon.allCases.map { $0.startReserve }
+        dryFireHeldSince = -1
         reloadingWeapon = nil
         reloadEndsAt = -1
         reloadMidAt = -1
@@ -1122,27 +1128,44 @@ final class GameScene: SKScene {
     }
 
     private func updateShooting(dt: TimeInterval) {
-        guard aimTouch != nil, hero.alive else { return }
+        guard aimTouch != nil, hero.alive else {
+            dryFireHeldSince = -1
+            return
+        }
         // This gun is mid-reload: hold fire until rounds are back.
         guard reloadingWeapon != heroWeapon else { return }
         if mags[heroWeapon.rawValue] <= 0 {
-            // Dry mag: updateReload auto-reloads (or auto-switches) — a
-            // bone-dry finite gun just clicks (rate-limited in the engine).
+            // Dry mag: updateReload auto-reloads when the reserve has
+            // rounds. A bone-dry gun just clicks (rate-limited) and warns
+            // NO AMMO; holding fire on it for ~3s hands over to the next
+            // gun with rounds — but manually staying on a dry gun (e.g.
+            // to pick up its ammo) is always allowed, never forced off.
             if !heroWeapon.hasInfiniteAmmo, reserves[heroWeapon.rawValue] <= 0 {
                 SoundEngine.shared.dryFire()
+                if dryFireHeldSince < 0 {
+                    dryFireHeldSince = sceneTime
+                    floatText("NO AMMO",
+                              color: SKColor(red: 1.0, green: 0.45, blue: 0.3, alpha: 1),
+                              at: CGPoint(x: hero.position.x, y: hero.position.y + 95))
+                } else if sceneTime - dryFireHeldSince >= 3 {
+                    dryFireHeldSince = -1
+                    autoSwitchWhenDry()
+                }
             }
             return
         }
+        dryFireHeldSince = -1
         fireCooldown -= dt
         guard fireCooldown <= 0 else { return }
         fireCooldown = heroWeapon.cooldown
         fireBullet()
     }
 
-    /// Bone-dry active gun (finite, mag + reserve empty): hop to the next
-    /// slotted gun that still has rounds so the hero never sits useless.
-    /// The Blaster always qualifies (endless), so a fallback exists
-    /// whenever the loadout includes it.
+    /// Timed hand-off from updateShooting: the player held fire on a
+    /// bone-dry gun (finite, mag + reserve empty) for ~3s, so hop to the
+    /// next slotted gun that still has rounds. Manual selection is never
+    /// overridden. The Blaster always qualifies (endless), so a fallback
+    /// exists whenever the loadout includes it.
     @discardableResult
     private func autoSwitchWhenDry() -> Bool {
         let gun = heroWeapon
@@ -1169,10 +1192,12 @@ final class GameScene: SKScene {
     }
 
     /// Reload sim: finishes the active reload (drawing the finite reserve
-    /// down to top the mag up), auto-switches a bone-dry gun, and
-    /// auto-reloads the dry active gun when rounds remain. Frozen while
-    /// the hero is dead — ammo (mag + reserve) is preserved exactly as it
-    /// was at the moment of death, across the whole run.
+    /// down to top the mag up) and auto-reloads the dry active gun when
+    /// rounds remain. Frozen while the hero is dead — ammo (mag + reserve)
+    /// is preserved exactly as it was at the moment of death, across the
+    /// whole run. A bone-dry gun is NEVER force-switched away here: the
+    /// player may sit on it (e.g. waiting for its ammo drop); only held
+    /// dry-fire attempts hand off (see updateShooting).
     private func updateReload(dt: TimeInterval) {
         guard hero.alive else { return }
         // Finish the active reload: top the mag up from the reserve.
@@ -1194,11 +1219,9 @@ final class GameScene: SKScene {
             reloadMidAt = -1
             SoundEngine.shared.reloadTick()
         }
-        // The dry active gun reloads on its own, even when not aiming —
-        // unless it's bone-dry, in which case another loaded gun takes over.
+        // The dry active gun reloads on its own, even when not aiming.
         if reloadingWeapon == nil,
-           mags[heroWeapon.rawValue] == 0,
-           !autoSwitchWhenDry() {
+           mags[heroWeapon.rawValue] == 0 {
             startReload(gun: heroWeapon)
         }
     }
@@ -3186,11 +3209,12 @@ final class GameScene: SKScene {
                             .fadeAlpha(to: 1.0, duration: 0.12)]))
     }
 
-    /// Shield recharge: 10/s after 4s without a shield hit.
+    /// Shield recharge: 4/s after 6s without a shield hit — deliberately
+    /// slow, so a cracked shield takes real shelter time to come back.
     private func updateShield(dt: TimeInterval) {
         guard shieldMax > 0, shieldHP < shieldMax,
-              sceneTime - lastShieldHitAt > 4 else { return }
-        shieldHP = min(shieldMax, shieldHP + 10 * CGFloat(dt))
+              sceneTime - lastShieldHitAt > 6 else { return }
+        shieldHP = min(shieldMax, shieldHP + 4 * CGFloat(dt))
     }
 
     /// Health-pack button (HUD, next to the vitals): spends the run's one
@@ -3217,7 +3241,7 @@ final class GameScene: SKScene {
         return true
     }
 
-    // MARK: - Bomber support strike (Level 25+ HUD ability)
+    // MARK: - Bomber support strike (Level 23+ HUD ability)
     /// True on bomber levels (never in the playground).
     var bomberUnlocked: Bool {
         levelId != Balance.playgroundLevelId && levelId >= Balance.bomberUnlockLevel

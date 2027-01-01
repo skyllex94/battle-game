@@ -224,9 +224,9 @@ enum HeroWeapon: Int, CaseIterable {
         case .repeater: return 40
         case .piercer: return 45
         case .shredder: return 50
-        case .sunder: return 3
+        case .sunder: return 6
         case .hornet: return 16
-        case .lancer: return 15
+        case .lancer: return 20
         case .tempest: return 30
         case .mauler: return 10
         case .nova: return 6
@@ -247,9 +247,9 @@ enum HeroWeapon: Int, CaseIterable {
         case .repeater: return 210
         case .piercer: return 120
         case .shredder: return 260
-        case .sunder: return 20
+        case .sunder: return 50
         case .hornet: return 160
-        case .lancer: return 50
+        case .lancer: return 80
         case .tempest: return 150
         case .mauler: return 100
         case .nova: return 30

@@ -124,6 +124,9 @@ struct GameView: View {
     /// claimed + auto-equipped). Nil when nothing new or already owned.
     @State private var heroUnlock: HeroDef?
     @State private var showDiagnostics = false
+    /// Diagnostics stay fully implemented for future tuning but are hidden
+    /// from the player-facing HUD for now (flip to true to bring DIAG back).
+    private let showsDiagnosticsButton = false
     @State private var minimap = MinimapSnapshot(levelWidth: Balance.levelWidth, heroX: Balance.heroSpawnX,
                                                  cameraX: 0, viewWidth: 1334,
                                                  playerBaseX: Balance.playerBaseX,
@@ -204,41 +207,45 @@ struct GameView: View {
             }
             .ignoresSafeArea(edges: .top)
 
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                if showDiagnostics {
-                    PerformanceOverlay(scene: scene) {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
-                            showDiagnostics = false
+            // Performance diagnostics: hidden from players (see flag above);
+            // the overlay + button code stays intact for future tuning.
+            if showsDiagnosticsButton {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    if showDiagnostics {
+                        PerformanceOverlay(scene: scene) {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
+                                showDiagnostics = false
+                            }
                         }
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    } else {
+                        Button {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
+                                showDiagnostics = true
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "waveform.path.ecg")
+                                Text("DIAG")
+                                Image(systemName: "chevron.up")
+                            }
+                            .font(.system(size: 9, weight: .black, design: .monospaced))
+                            .tracking(1)
+                            .foregroundStyle(.white.opacity(0.55))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(.black.opacity(0.55))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .transition(.opacity)
                     }
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                } else {
-                    Button {
-                        withAnimation(.spring(response: 0.28, dampingFraction: 0.92)) {
-                            showDiagnostics = true
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "waveform.path.ecg")
-                            Text("DIAG")
-                            Image(systemName: "chevron.up")
-                        }
-                        .font(.system(size: 9, weight: .black, design: .monospaced))
-                        .tracking(1)
-                        .foregroundStyle(.white.opacity(0.55))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.55))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .transition(.opacity)
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 4)
+                .animation(.spring(response: 0.28, dampingFraction: 0.92), value: showDiagnostics)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 4)
-            .animation(.spring(response: 0.28, dampingFraction: 0.92), value: showDiagnostics)
 
             // Pause menu overlay (sim is frozen while this is up).
             // Tap outside the card to resume automatically.
@@ -412,13 +419,13 @@ struct GameView: View {
                 .shadow(color: .yellow.opacity(0.2), radius: 18)
             }
 
-            // Defeat card: last heart lost. Compact by design — landscape
-            // phones are short, so tight spacing, small type, and Retry /
-            // Map share a row. Retry restores all 3 hearts.
+            // Defeat card: last heart lost. Neat vertical stack — Revive,
+            // Start Over, then Map, one bold action per row (no balance
+            // readout; the revive button carries its own cost).
             if showDefeat {
                 Color.black.opacity(0.55)
                     .ignoresSafeArea()
-                VStack(spacing: 6) {
+                VStack(spacing: 10) {
                     Text("MISSION FAILED")
                         .font(.system(size: 18, weight: .black, design: .monospaced))
                         .tracking(3)
@@ -448,7 +455,6 @@ struct GameView: View {
                             .font(.system(size: 10, weight: .black, design: .monospaced))
                             .tracking(2)
                             .foregroundStyle(.yellow)
-                            .padding(.top, 2)
                         ReviveDiamondButton(cost: Economy.reviveDiamondCost(levelId: level.id),
                                             balance: wallet.diamonds) {
                             if WalletStore.shared.spend(Economy.reviveDiamondCost(levelId: level.id)) {
@@ -456,40 +462,25 @@ struct GameView: View {
                                 doRevive()
                             }
                         }
-                        HStack(spacing: 5) {
-                            PixelDiamondView()
-                            Text("BALANCE \(wallet.diamonds)")
-                                .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                .tracking(1)
-                                .monospacedDigit()
-                                .foregroundStyle(.cyan)
+                        PixelMenuButton(title: "Start Over", style: .ghost, width: 220) {
+                            startOverFromDefeat()
                         }
                     } else {
                         Text("ALL HEARTS LOST")
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                             .tracking(2)
                             .foregroundStyle(.white.opacity(0.55))
-                    }
-                    HStack(spacing: 8) {
-                        PixelMenuButton(title: "Start Over", style: .primary, width: 140) {
-                            SoundEngine.shared.uiTap()
-                            scene.resetLevel()
-                            scene.heroInputX = 0
-                            scene.heroJumpHeld = false
-                            weapon = scene.heroWeapon
-                            showDefeat = false
-                            revivedThisRun = false
-                            scene.isPaused = false
-                        }
-                        PixelMenuButton(title: "Map", style: .ghost, width: 140) {
-                            SoundEngine.shared.uiTap()
-                            popToMap()
+                        PixelMenuButton(title: "Start Over", style: .primary, width: 220) {
+                            startOverFromDefeat()
                         }
                     }
-                    .padding(.top, 2)
+                    PixelMenuButton(title: "Map", style: .ghost, width: 220) {
+                        SoundEngine.shared.uiTap()
+                        popToMap()
+                    }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 16)
+                .padding(.horizontal, 26)
+                .padding(.vertical, 20)
                 .background(.black.opacity(0.9))
                 .clipShape(PixelPanelShape(cut: 10))
                 .overlay(PixelPanelShape(cut: 10).stroke(.red.opacity(0.6), lineWidth: 3))
@@ -693,7 +684,7 @@ struct GameView: View {
                 .padding(.vertical, 12)
             }
 
-            // Level 25 air-support intel: announces the bomber strike
+            // Level 23 air-support intel: announces the bomber strike
             // button + tap-the-field zone select. Part of the queue.
             if currentIntro == .bomber {
                 Color.black.opacity(0.68)
@@ -1504,7 +1495,7 @@ struct GameView: View {
         .shadow(color: .cyan.opacity(0.25), radius: 20)
     }
 
-    /// Level 25 air-support intel: announces the bomber strike button
+    /// Level 23 air-support intel: announces the bomber strike button
     /// (next to the health pack) + tap-the-field zone select.
     private var bomberIntroCard: some View {
         VStack(spacing: 9) {
@@ -1773,6 +1764,19 @@ struct GameView: View {
         SoundEngine.shared.startBattleMusic()
     }
 
+    /// Defeat-card "Start Over": full level reset (ammo included), card
+    /// dismissed, sim running — the standard retry path.
+    private func startOverFromDefeat() {
+        SoundEngine.shared.uiTap()
+        scene.resetLevel()
+        scene.heroInputX = 0
+        scene.heroJumpHeld = false
+        weapon = scene.heroWeapon
+        showDefeat = false
+        revivedThisRun = false
+        scene.isPaused = false
+    }
+
     private func formatTime(_ t: Double) -> String {
         let total = max(0, Int(t))
         return String(format: "%02d:%02d", total / 60, total % 60)
@@ -1942,7 +1946,7 @@ struct GameView: View {
                 .disabled(!minimap.sentryTurretReady && !minimap.sentryTurretTargeting)
             }
 
-            // Bomber strike (Level 25+ ability): tap to arm zone-select,
+            // Bomber strike (Level 23+ ability): tap to arm zone-select,
             // tap the field to call the run. Recharge reads like the unit
             // cards — a dark veil draining sideways with an orange sweep
             // line riding its leading edge.

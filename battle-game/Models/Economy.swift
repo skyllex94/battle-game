@@ -58,14 +58,14 @@ enum Economy {
     }
 
     /// SHIELD tier prices (I/II/III). Deliberately the priciest upgrade
-    /// track (~3x a core track, 1200 to max): 100/200/300 rechargeable
+    /// track (~5-6x a core track, 2100 to max): 100/200/300 rechargeable
     /// energy HP more than doubles most heroes' survivability, so it is
     /// sold as the premium defensive line.
     static func heroShieldCost(_ tier: Int) -> Int {
         switch tier {
-        case 1: return 150
-        case 2: return 350
-        case 3: return 700
+        case 1: return 350
+        case 2: return 650
+        case 3: return 1100
         default: return 0
         }
     }

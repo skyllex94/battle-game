@@ -916,12 +916,12 @@ enum Balance {
     static let sentryTurretBoltSpeed: CGFloat = 760
     static let sentryTurretLandingTime: Double = 0.55
 
-    // MARK: - Bomber support strike (Level 25+ special ability)
+    // MARK: - Bomber support strike (Level 23+ special ability)
     /// HUD button after the health pack: tap it, tap the field, and a
     /// bomber strings a stick of bombs across the zone. One-shots L25
     /// raiders, jets and skitters (240); brutes fall to two overlapping
     /// hits, mechs to three.
-    static let bomberUnlockLevel = 25
+    static let bomberUnlockLevel = 23
     /// Recharge between strikes (seconds). The HUD counts it down.
     static let bomberCooldown: Double = 45
     /// Bombs per strike run.
@@ -938,16 +938,16 @@ enum Balance {
     static let bomberDropLead: CGFloat = 170
 
     // MARK: - Drops (dead enemies randomly leave ammo/health for the hero)
-    static let dropChance: Double = 0.4      // roll per enemy kill
+    static let dropChance: Double = 0.2      // roll per enemy kill
     static let dropHeal: CGFloat = 30        // health-pack heal (capped at max)
     static let dropMoney: Int = 50           // gold-coin pickup value
     static let dropLifetime: Double = 15.0   // seconds before a drop expires
     static let dropAmmoMultiplier: Int = 2   // ammo drop = killAmmo x this, per gun
     /// Rare diamond pickup: a small independent roll per kill (not diluted
     /// into the health/money/ammo table), paying out a flat 10 diamonds.
-    /// ~0.3% lands roughly one diamond every level or two — a windfall,
+    /// ~0.1% lands roughly one diamond every few levels — a windfall,
     /// not an income stream.
-    static let diamondDropChance: Double = 0.003
+    static let diamondDropChance: Double = 0.001
     static let diamondDropMin: Int = 10
     static let diamondDropMax: Int = 10
 
@@ -1013,10 +1013,10 @@ enum Balance {
     static let bombardGravity: CGFloat = 980
     // Panzer: Level 17 main-battle tank. Tracked chassis with a top
     // turret that fires one missile in a dead-straight line — no arc, no
-    // weave. Costs 450 and rolls out with 300 hull.
-    static let tankCost: Int = 450
+    // weave. Costs 500 and rolls out with 300 hull.
+    static let tankCost: Int = 500
     static let tankHP: CGFloat = 300
-    static let tankSpeed: CGFloat = 84
+    static let tankSpeed: CGFloat = 100
     static let tankDamage: CGFloat = 52
     static let tankFireCooldown: Double = 1.9
     static let tankRange: CGFloat = 560

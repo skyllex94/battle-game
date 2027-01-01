@@ -88,7 +88,10 @@ final class SoundEngine: NSObject {
             play(.scatter, volume: 0.55, at: x)
         case .piercer, .sunder:
             play(.blaster, volume: 0.55, at: x)
-        case .lancer, .mauler, .nova, .oblivion:
+        // The Lancer has its own voice: a sniper's supersonic crack.
+        case .lancer:
+            play(.sniper, volume: 0.75, at: x)
+        case .mauler, .nova, .oblivion:
             play(.cannon, volume: 0.85, at: x)
         }
     }
@@ -835,7 +838,7 @@ final class SoundEngine: NSObject {
     // MARK: - Playback core
 
     private enum Voice: String, CaseIterable {
-        case blaster, scatter, cannon
+        case blaster, scatter, cannon, sniper
         case tower, baseFan, enemy, ally, heliRotor
         case missileLaunch, missileWhistle, missileBoom
         case dry, reloadStart, reloadDone, reloadTick
@@ -849,6 +852,7 @@ final class SoundEngine: NSObject {
             case .blaster: return 0.05
             case .scatter: return 0.08
             case .cannon: return 0.15
+            case .sniper: return 0.12
             case .tower: return 0.09
             case .baseFan: return 0.20
             case .enemy, .ally: return 0.09
@@ -918,8 +922,8 @@ final class SoundEngine: NSObject {
         let wobble: Float
         switch voice {
         case .impact: wobble = 0.04
-        case .blaster, .scatter, .cannon, .tower, .baseFan, .enemy, .ally,
-             .bigBoom, .enemyDown, .heroDeath:
+        case .blaster, .scatter, .cannon, .sniper, .tower, .baseFan, .enemy,
+             .ally, .bigBoom, .enemyDown, .heroDeath:
             wobble = 0.01
         default: wobble = 0.02
         }
@@ -1037,6 +1041,7 @@ final class SoundEngine: NSObject {
         made[.blaster] = actionShot(bodyF0: 280, bodyF1: 110, dur: 0.15, crack: 1.1, sub: 0.25, drive: 1.2, hiss: 1.3, body: 0.55)
         made[.scatter] = actionShot(bodyF0: 190, bodyF1: 65, dur: 0.22, crack: 1.3, sub: 0.45, drive: 1.4, hiss: 1.1, body: 0.7)
         made[.cannon] = plasmaBlast()
+        made[.sniper] = sniperShot()
         made[.tower] = actionShot(bodyF0: 230, bodyF1: 85, dur: 0.18, crack: 0.9, sub: 0.4, drive: 1.3, hiss: 0.7, body: 0.9)
         made[.baseFan] = actionShot(bodyF0: 160, bodyF1: 52, dur: 0.30, crack: 1.0, sub: 0.6, drive: 1.4, hiss: 0.8, body: 0.9)
         made[.enemy] = actionShot(bodyF0: 360, bodyF1: 140, dur: 0.12, crack: 0.6, sub: 0.25, drive: 1.2, distance: 0.6, hiss: 0.4, body: 0.8)
@@ -1186,6 +1191,40 @@ final class SoundEngine: NSObject {
                 s += (saw * 0.8 + sizzle * 0.9 + rings) * dumpEnv + rings * 0.4
             }
             data[i] = Float(grit(s * 0.6, 1.6) * 0.9)
+        }
+        return buffer
+    }
+
+    /// Sniper crack (Lancer): a violent supersonic snap — bright broadband
+    /// crack that dies in ~25ms over a lean tonal body — then the round's
+    /// doppler-falling whine as it streaks away downrange.
+    private func sniperShot() -> AVAudioPCMBuffer? {
+        let dur = 0.45
+        guard let (buffer, _) = pcm(dur),
+              let data = buffer.floatChannelData?[0] else { return nil }
+        let n = Int(buffer.frameLength)
+        var phase = 0.0
+        var whinePhase = 0.0
+        var crackLP = 0.0
+        var bodyLP = 0.0
+        for i in 0..<n {
+            let t = Double(i) / sampleRate
+            let k = t / dur
+            let raw = Double.random(in: -1...1)
+            // Supersonic crack: bright highpassed burst, gone almost at once.
+            crackLP += 0.75 * (raw - crackLP)
+            let crack = (raw - crackLP) * exp(-t * 90.0) * 1.1
+            // Lean body: dropping tone + grit, restrained under the crack.
+            let freq = 320.0 - 180.0 * k
+            phase += 2.0 * .pi * freq / sampleRate
+            bodyLP += 0.3 * (raw - bodyLP)
+            let body = (sin(phase) * 0.5 + bodyLP * 0.9) * exp(-t * 22.0)
+            // Falling whine: the round streaking away (doppler slide down).
+            let whineFreq = 2600.0 * exp(-t * 3.2) + 500.0
+            whinePhase += 2.0 * .pi * whineFreq / sampleRate
+            let whine = sin(whinePhase) * exp(-t * 6.5) * 0.28 * min(1, t / 0.01)
+            let attack = min(1.0, t / 0.001)
+            data[i] = Float(grit((crack + body + whine) * attack * 0.55, 1.5) * 0.9)
         }
         return buffer
     }

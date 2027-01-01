@@ -1,5 +1,6 @@
 import Foundation
 import SpriteKit
+import UIKit
 
 /// Prepares the likely next briefing scene before the player taps its map
 /// marker. Scene creation and art baking run serially off the UI thread.
@@ -57,38 +58,80 @@ final class LevelDetailDioramaCache {
         let buildStart = CFAbsoluteTimeGetCurrent()
         preparationQueue.async { [weak self] in
             scene.prepareForDisplay()
-            // Push every texture to the GPU now: without this, the FIRST
-            // frame inside the briefing's fresh SpriteKit view uploads the
-            // whole scene (hundreds of sprites) in one stall — the last
-            // first-open hitch.
-            Self.preloadSceneTextures(in: scene)
-            let buildMS = (CFAbsoluteTimeGetCurrent() - buildStart) * 1000
-            DispatchQueue.main.async {
-                guard let self else { return }
-                print("🔎 [transition] diorama build finished (level \(levelId)) in \(String(format: "%.0f", buildMS))ms")
-                self.preparingLevels.remove(levelId)
-                let completions = self.waiters.removeValue(forKey: levelId) ?? []
-                if completions.isEmpty {
-                    self.cachedScene = (levelId, scene)
-                } else {
-                    completions.forEach { $0(scene) }
+            // Push every texture to the GPU AND WAIT for the upload to
+            // finish before the scene counts as ready. Previously the
+            // "finished" log fired when the upload merely STARTED, so the
+            // first frame inside the briefing's fresh SpriteKit view still
+            // paid the whole upload storm mid-presentation.
+            let textures = Self.sceneTextures(in: scene)
+            guard !textures.isEmpty else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.completePreparation(levelId: levelId, scene: scene,
+                                              buildStart: buildStart)
+                }
+                return
+            }
+            SKTexture.preload(textures) { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    self?.completePreparation(levelId: levelId, scene: scene,
+                                              buildStart: buildStart)
                 }
             }
         }
     }
 
-    /// Collects every sprite texture in the built scene and preloads them
-    /// into GPU memory (async, off the main thread) so first presentation
-    /// renders instead of uploading.
-    private static func preloadSceneTextures(in scene: SKScene) {
+    /// Main-thread hand-off once the scene is built AND its textures are
+    /// uploaded: logs the total warm-up time, then either caches the scene
+    /// for the next tap or satisfies the briefing's waiter.
+    private func completePreparation(levelId: Int, scene: MainMenuBattleScene,
+                                     buildStart: CFAbsoluteTime) {
+        let buildMS = (CFAbsoluteTimeGetCurrent() - buildStart) * 1000
+        print("🔎 [transition] diorama ready (level \(levelId)) in \(String(format: "%.0f", buildMS))ms incl. texture preload")
+        preparingLevels.remove(levelId)
+        let completions = waiters.removeValue(forKey: levelId) ?? []
+        if completions.isEmpty {
+            cachedScene = (levelId, scene)
+            // Nobody is waiting (idle prewarm): pay the scene's first-frame
+            // presentation cost NOW, in a hidden 1pt SpriteKit view, so the
+            // briefing's own SpriteView attaches to an already-rendered
+            // scene at tap time instead of stalling on its first frame.
+            warmUpPresentation(scene: scene)
+        } else {
+            completions.forEach { $0(scene) }
+        }
+    }
+
+    /// Briefly presents the scene in a hidden 1×1 SKView (in the key
+    /// window, 1% alpha, no interaction) so SpriteKit builds the render
+    /// list, allocates the drawable, and renders real frames during idle.
+    /// Removed after ~0.6s; if the player taps mid-warm-up, the briefing's
+    /// SpriteView simply takes the scene over (SpriteKit re-parents it).
+    private func warmUpPresentation(scene: MainMenuBattleScene) {
+        guard let window = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive })?.windows
+            .first(where: { $0.isKeyWindow }) else { return }
+        let warmView = SKView(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+        warmView.alpha = 0.01
+        warmView.isUserInteractionEnabled = false
+        warmView.backgroundColor = .clear
+        warmView.presentScene(scene)
+        window.addSubview(warmView)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [warmView] in
+            warmView.removeFromSuperview()
+        }
+    }
+
+    /// Collects every sprite texture in the built scene (hundreds of small
+    /// sprites), for one batched GPU preload.
+    private static func sceneTextures(in scene: SKScene) -> [SKTexture] {
         var textures: [SKTexture] = []
         scene.enumerateChildNodes(withName: "//*") { node, _ in
             if let sprite = node as? SKSpriteNode, let texture = sprite.texture {
                 textures.append(texture)
             }
         }
-        guard !textures.isEmpty else { return }
-        SKTexture.preload(textures) { }
+        return textures
     }
 }
 

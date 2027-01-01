@@ -27,6 +27,9 @@ final class MainMenuBattleScene: SKScene {
     private var towers: [TowerNode] = []
     private var lastUpdate: TimeInterval = 0
     private var panTime: TimeInterval = 0
+    /// Probe: set on every presentation; the first update() after it logs
+    /// the true first-frame time (warm-up presentations log pre-tap).
+    private var firstFramePending = false
     /// SpriteView can present the same scene instance again when the user
     /// navigates back and forth (SwiftUI reuses the @State scene). Re-adding
     /// the layer nodes would crash ("already has a parent"), so build once.
@@ -62,6 +65,7 @@ final class MainMenuBattleScene: SKScene {
     required init?(coder: NSCoder) { fatalError("init(coder:) not used") }
 
     override func didMove(to view: SKView) {
+        firstFramePending = true
         prepareForDisplay()
     }
 
@@ -457,6 +461,10 @@ final class MainMenuBattleScene: SKScene {
     // MARK: - Parallax drift + turret idle
 
     override func update(_ currentTime: TimeInterval) {
+        if firstFramePending {
+            firstFramePending = false
+            TransitionProbe.mark("diorama first frame rendered (level \(levelId))")
+        }
         let dt: TimeInterval = lastUpdate == 0 ? 1 / 60 : min(1 / 20, currentTime - lastUpdate)
         lastUpdate = currentTime
         panTime += dt

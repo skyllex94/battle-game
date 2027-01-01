@@ -16,7 +16,7 @@ enum HeroUpgradeTrack: String, CaseIterable {
         switch self {
         case .hp: return "HEALTH"
         case .speed: return "SPEED"
-        case .shield: return "SHIELD"
+        case .shield: return "HEALTH SHIELD"
         case .damage: return "DAMAGE"
         }
     }

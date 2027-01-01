@@ -69,11 +69,6 @@ struct AboutView: View {
             }
 
             Spacer()
-
-            Text(versionText)
-                .font(.system(size: 10, weight: .black, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(.white.opacity(0.45))
         }
     }
 
@@ -88,7 +83,6 @@ struct AboutView: View {
                 storylinePanel
                 storePanel
                 supportPanel
-                versionPanel
             }
         } else {
             VStack(spacing: 14) {
@@ -96,7 +90,6 @@ struct AboutView: View {
                 storylinePanel
                 storePanel
                 supportPanel
-                versionPanel
             }
         }
     }
@@ -249,33 +242,6 @@ struct AboutView: View {
                          tint: .red, glyph: .warning) {
                     openMail(subject: "Bug Report")
                 }
-            }
-        }
-    }
-
-    private var versionPanel: some View {
-        AboutPanel(title: "VERSION", tag: "BUILD", icon: .disk, accent: .white) {
-            VStack(spacing: 10) {
-                HStack {
-                    Text("EMRA BUILD")
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.9))
-                    Spacer()
-                    Text(versionText)
-                        .font(.system(size: 11, weight: .black, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(.cyan)
-                }
-                HStack(spacing: 6) {
-                    Rectangle().fill(.white.opacity(0.2)).frame(width: 24, height: 1)
-                    Text("SUPPORT VIA EMAIL")
-                        .font(.system(size: 8, weight: .bold, design: .monospaced))
-                        .tracking(1.2)
-                        .foregroundStyle(.white.opacity(0.35))
-                    Rectangle().fill(.white.opacity(0.2)).frame(width: 24, height: 1)
-                }
-                .padding(.top, 2)
             }
         }
     }

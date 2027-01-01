@@ -26,7 +26,7 @@ struct MinimapSnapshot: Equatable {
     var packReady: Bool = false
     var packAmount: Int = 0
     var packOwned: Bool = false
-    /// Bomber strike button state (Level 25+ ability): hidden pre-25,
+    /// Bomber strike button state (Level 23+ ability): hidden pre-23,
     /// counts down the recharge, flags zone-select mode.
     var bomberLocked: Bool = true
     var bomberReady: Bool = false

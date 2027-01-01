@@ -243,8 +243,46 @@ enum ProjectileFactory {
                                           fill: SKColor(red: 0.15, green: 0.05, blue: 0.12, alpha: 1),
                                           flame: SKColor(red: 1, green: 0.2, blue: 0.15, alpha: 1))
         case .sunder: return makeGrenade()
+        case .lancer: return makeSniperRound()
         default: return heroBolt(gun)
         }
+    }
+
+    /// Lancer sniper round: a long hypersonic slug — bright white-hot core
+    /// with a pointed nose, cyan energy sheath, and a trailing vapor cone.
+    /// Distinctly sleeker than the fat generic bolts.
+    private static func makeSniperRound() -> SKNode {
+        let root = SKNode()
+        root.zPosition = 15
+        // Vapor cone trailing the slug.
+        let conePath = CGMutablePath()
+        conePath.move(to: CGPoint(x: -14, y: -3))
+        conePath.addLine(to: CGPoint(x: -30, y: -6))
+        conePath.addLine(to: CGPoint(x: -30, y: 6))
+        conePath.addLine(to: CGPoint(x: -14, y: 3))
+        conePath.closeSubpath()
+        let cone = SKShapeNode(path: conePath)
+        cone.fillColor = SKColor(red: 0.7, green: 0.95, blue: 1.0, alpha: 0.3)
+        cone.strokeColor = .clear
+        root.addChild(cone)
+        // Cyan energy sheath hugging the slug.
+        let sheath = SKShapeNode(ellipseOf: CGSize(width: 42, height: 7))
+        sheath.fillColor = SKColor(red: 0.35, green: 0.85, blue: 1.0, alpha: 0.5)
+        sheath.strokeColor = .clear
+        root.addChild(sheath)
+        // White-hot pointed core.
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: -16, y: 0))
+        path.addLine(to: CGPoint(x: 10, y: -2.5))
+        path.addLine(to: CGPoint(x: 21, y: 0))
+        path.addLine(to: CGPoint(x: 10, y: 2.5))
+        path.closeSubpath()
+        let core = SKShapeNode(path: path)
+        core.fillColor = .white
+        core.strokeColor = SKColor(red: 0.6, green: 0.8, blue: 1.0, alpha: 1)
+        core.lineWidth = 1
+        root.addChild(core)
+        return root
     }
 
     /// Rocket body + flickering motor flame at the tail (-x, since the
